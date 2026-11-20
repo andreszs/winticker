@@ -37,3 +37,11 @@ test("includes extended hours by default and allows disabling them", () => {
   assert.equal(normalizeSettings({}).showExtendedHours, true);
   assert.equal(normalizeSettings({ showExtendedHours: false }).showExtendedHours, false);
 });
+
+test("uses Matrix Sans Screen and percentage change by default", () => {
+  assert.equal(normalizeSettings({}).matrixFont, "screen");
+  assert.equal(normalizeSettings({ matrixFont: "print" }).matrixFont, "print");
+  assert.equal(normalizeSettings({ matrixFont: "unknown" }).matrixFont, "screen");
+  assert.equal(normalizeSettings({}).showPercentage, true);
+  assert.equal(normalizeSettings({ showPercentage: false }).showPercentage, false);
+});

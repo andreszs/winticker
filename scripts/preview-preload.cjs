@@ -9,6 +9,8 @@ const sample = {
     theme: "light",
     showTitle: false,
     showExtendedHours: true,
+    matrixFont: "screen",
+    showPercentage: true,
   },
   quotes: [
     { symbol: "AAPL", price: 350.42, changePercent: 0.35, currency: "USD" },

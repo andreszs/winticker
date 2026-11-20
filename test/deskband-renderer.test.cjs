@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { layoutMatrix, normalizeMatrixText, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
+const { arrow, fontFor, layoutTicker, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -16,42 +16,47 @@ const quote = {
   ],
 };
 
-test("renders an exact-size transparent dot-matrix frame", () => {
-  const svg = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", theme: "dark", width: 289, height: 28 });
-  assert.match(svg, /width="289" height="28"/);
-  assert.match(svg, /shape-rendering="crispEdges"/);
-  assert.match(svg, /#55e6a5/);
-  assert.match(svg, /#7192ad/);
-  assert.doesNotMatch(svg, /<text|<polyline/);
-  assert.doesNotMatch(svg, /<rect[^>]+width="289"[^>]+height="28"/);
+test("uses Matrix Sans Screen by default and supports Matrix Sans Print", () => {
+  const screen = fontFor("screen");
+  const print = fontFor("print");
+  assert.notEqual(screen.tables.name.windows.fullName.en, print.tables.name.windows.fullName.en);
+  assert.equal(fontFor("unknown"), screen);
 });
 
-test("uses one matrix for the background, graph and 5x7 glyphs", () => {
-  const layout = layoutMatrix(289, 28, "GOOGL $269.88".length);
-  assert.equal(layout.pitch, 3);
-  assert.equal(layout.activeDot, 2);
-  assert.equal(layout.textY, 4);
-  assert.equal((layout.textX - 1) % layout.pitch, 0);
+test("renders an exact-size transparent Matrix Sans Screen frame", () => {
+  const svg = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", percent: "+1.25%", theme: "dark", width: 335, height: 40 });
+  assert.match(svg, /width="335" height="40"/);
+  assert.match(svg, /shape-rendering="geometricPrecision"/);
+  assert.match(svg, /<path d=/);
+  assert.match(svg, /<polygon/);
+  assert.match(svg, /#42d986/);
+  assert.doesNotMatch(svg, /<rect[^>]+width="335"[^>]+height="40"/);
 });
 
-test("uses the full height of a 40-pixel taskbar without scaling", () => {
-  const layout = layoutMatrix(335, 40, "GOOGL $269.88".length);
+test("changes the physical matrix dots with the selected font", () => {
+  const screen = renderDeskBandSvg({ quote, symbol: "AAPL", percent: "+1.25%", matrixFont: "screen" });
+  const print = renderDeskBandSvg({ quote, symbol: "AAPL", percent: "+1.25%", matrixFont: "print" });
+  assert.match(screen, /<rect x="1" y="1" width="1" height="1"/);
+  assert.match(print, /<circle cx="1\.5" cy="1\.5" r="0\.5"/);
+  assert.notEqual(screen, print);
+});
+
+test("fits the Bloomberg-style one-line ticker into the native surface", () => {
+  const font = fontFor("screen");
+  const layout = layoutTicker(335, 40, font, "GOOGL", "2.02%");
   assert.equal(layout.pitch, 4);
-  assert.equal(layout.activeDot, 3);
-  assert.equal(layout.capacity, 13);
+  assert.ok(layout.fontSize >= 20);
+  assert.ok(layout.total <= 335);
 });
 
-test("condenses long one-line quotes without fractional coordinates", () => {
-  const layout = layoutMatrix(289, 28, 24);
-  assert.equal(layout.pitch, 2);
-  assert.ok(layout.capacity >= 24);
-  assert.equal((layout.textX - 1) % layout.pitch, 0);
+test("draws distinct up, down and unchanged arrows", () => {
+  assert.match(arrow("up", 0, 10, 10, "#0f0"), /points="0,15 5,5 10,15"/);
+  assert.match(arrow("down", 0, 10, 10, "#f00"), /points="0,5 5,15 10,5"/);
+  assert.match(arrow("neutral", 0, 10, 10, "#aaa"), /points="0,5 6,10 0,15"/);
 });
 
-test("can omit extended-hours matrix shading and add the compact title", () => {
-  const withoutExtended = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", showExtendedHours: false, theme: "light" });
-  const withTitle = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", showTitle: true, showExtendedHours: false, theme: "light" });
-  assert.doesNotMatch(withoutExtended, /#587590/);
-  assert.notEqual(withTitle, withoutExtended);
-  assert.equal(normalizeMatrixText("Brk-b — $1,25"), "BRK-B - $1,25");
+test("shows percentage by default and can switch to current price", () => {
+  const percentage = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", percent: "+1.25%" });
+  const price = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", percent: "+1.25%", showPercentage: false });
+  assert.notEqual(percentage, price);
 });

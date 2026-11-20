@@ -17,6 +17,8 @@ const elements = {
   theme: document.querySelector("#theme"),
   showTitle: document.querySelector("#showTitle"),
   showExtendedHours: document.querySelector("#showExtendedHours"),
+  matrixFont: document.querySelector("#matrixFont"),
+  showPercentage: document.querySelector("#showPercentage"),
   statusBadge: document.querySelector("#statusBadge"),
   lastUpdated: document.querySelector("#lastUpdated"),
   toast: document.querySelector("#toast"),
@@ -120,6 +122,9 @@ function renderSettings() {
   elements.showTitle.setAttribute("aria-checked", String(state.settings.showTitle));
   elements.showExtendedHours.classList.toggle("on", state.settings.showExtendedHours);
   elements.showExtendedHours.setAttribute("aria-checked", String(state.settings.showExtendedHours));
+  elements.matrixFont.value = state.settings.matrixFont;
+  elements.showPercentage.classList.toggle("on", state.settings.showPercentage);
+  elements.showPercentage.setAttribute("aria-checked", String(state.settings.showPercentage));
   applyTheme(state.settings.theme);
 }
 
@@ -197,6 +202,13 @@ elements.showExtendedHours.addEventListener("click", () => {
   elements.showExtendedHours.setAttribute("aria-checked", String(enabled));
   setDirty();
 });
+elements.matrixFont.addEventListener("change", () => setDirty());
+elements.showPercentage.addEventListener("click", () => {
+  const enabled = !elements.showPercentage.classList.contains("on");
+  elements.showPercentage.classList.toggle("on", enabled);
+  elements.showPercentage.setAttribute("aria-checked", String(enabled));
+  setDirty();
+});
 
 elements.refreshButton.addEventListener("click", async () => {
   state.refreshing = true;
@@ -225,6 +237,8 @@ elements.saveButton.addEventListener("click", async () => {
       theme: elements.theme.value,
       showTitle: elements.showTitle.classList.contains("on"),
       showExtendedHours: elements.showExtendedHours.classList.contains("on"),
+      matrixFont: elements.matrixFont.value,
+      showPercentage: elements.showPercentage.classList.contains("on"),
     });
     state.dirty = false;
     applySnapshot(snapshot);

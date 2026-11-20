@@ -116,7 +116,7 @@ function readDeskBandMetrics(directory) {
   } catch {
     // The native host publishes its exact client size after it is loaded.
   }
-  return { width: 289, height: 28, dpi: 96 };
+  return { width: 335, height: 40, dpi: 96 };
 }
 
 async function writeDeskBandFrames(directory, symbol, quote) {
@@ -129,6 +129,8 @@ async function writeDeskBandFrames(directory, symbol, quote) {
       percent: quote ? formatPercent(quote) : "",
       showTitle: settings.showTitle,
       showExtendedHours: settings.showExtendedHours,
+      matrixFont: settings.matrixFont,
+      showPercentage: settings.showPercentage,
       theme,
       width: metrics.width,
       height: metrics.height,

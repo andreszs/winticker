@@ -12,9 +12,11 @@ npm start
 
 The first installation displays a Windows confirmation asking whether to add the TickerPin toolbar. Accept it once. Restarting TickerPin does not register the toolbar again or request another confirmation. Re-running the installer while the band is visible preserves its current visibility and stages the updated native DLL for the next Explorer session.
 
-Closing or minimizing the settings window removes it from the taskbar while the native DeskBand keeps showing the rotating quote. Click the band to reopen settings. Extended-hours points and shading are enabled by default and can be disabled in settings; the optional `TickerPin` label is disabled by default.
+Closing or minimizing the settings window removes it from the taskbar while the native DeskBand keeps showing the rotating quote. Click the band to reopen settings. The ticker uses Matrix Sans Screen by default and Matrix Sans Print can be selected in settings. A colored arrow marks an upward, downward or unchanged session; percentage change is shown by default and can be replaced with the current price. Extended-hours points and shading are enabled by default and can be disabled; the optional `TickerPin` label is disabled by default.
 
-The stable native host publishes its exact client width, height and DPI in `%LOCALAPPDATA%\TickerPin\deskband-metrics.txt`, then reads a matching `deskband-frame-light.png` or `deskband-frame-dark.png`. Electron regenerates both transparent frames whenever the quote rotates or settings change. Frames use a shared integer dot matrix for the background, chart and 5×7 glyphs; the host composites them over Explorer at 1:1 with no interpolation. Visual updates therefore require only a TickerPin restart.
+The stable native host publishes its exact client width, height and DPI in `%LOCALAPPDATA%\TickerPin\deskband-metrics.txt`, then reads a matching `deskband-frame-light.png` or `deskband-frame-dark.png`. Electron regenerates both transparent frames whenever the quote rotates or settings change. Frames are rendered at the native surface size, and the host composites them over Explorer at 1:1 with no interpolation. Visual updates therefore require only a TickerPin restart.
+
+The bundled Matrix Sans Screen and Matrix Sans Print font files are distributed under the SIL Open Font License 1.1; its text is included at `assets/fonts/OFL-MatrixSans.txt`.
 
 ## Development
 
