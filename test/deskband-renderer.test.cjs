@@ -22,6 +22,8 @@ test("renders the real intraday series in an external DeskBand frame", () => {
   assert.match(svg, />AAPL<\/text>/);
   assert.match(svg, /AH<\/text>/);
   assert.match(svg, /#0c1019/);
+  assert.match(svg, /font-size="27"[^>]*>AAPL<\/text>/);
+  assert.match(svg, /font-size="23"[^>]*>\$105\.00/);
   assert.doesNotMatch(svg, />TickerPin<\/text>/);
 });
 
