@@ -15,5 +15,8 @@
   },
   "devDependencies": {
     "electron": "^45.0.0"
+  },
+  "dependencies": {
+    "sharp": "^0.35.5"
   }
 }

@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const sharp = require("sharp");
 const {
   app,
   BrowserWindow,
@@ -11,6 +12,7 @@ const {
   Tray,
 } = require("electron");
 const { fetchQuotes } = require("../lib/quote-service.cjs");
+const { renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
 
@@ -30,6 +32,7 @@ let refreshTimer = null;
 let refreshing = false;
 let quitting = false;
 let lastUpdated = null;
+let frameRenderQueue = Promise.resolve();
 
 function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
@@ -93,6 +96,40 @@ function currentSymbol() {
   return settings.symbols[currentIndex];
 }
 
+function writeFrameFile(filePath, buffer) {
+  const temporaryPath = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(temporaryPath, buffer);
+  try {
+    fs.renameSync(temporaryPath, filePath);
+  } catch {
+    fs.copyFileSync(temporaryPath, filePath);
+    fs.unlinkSync(temporaryPath);
+  }
+}
+
+async function writeDeskBandFrames(directory, symbol, quote) {
+  for (const theme of ["light", "dark"]) {
+    const svg = renderDeskBandSvg({
+      quote,
+      symbol,
+      price: quote ? formatPrice(quote) : "Loading…",
+      percent: quote ? formatPercent(quote) : "",
+      showTitle: settings.showTitle,
+      showExtendedHours: settings.showExtendedHours,
+      theme,
+    });
+    const image = await sharp(Buffer.from(svg)).png().toBuffer();
+    writeFrameFile(path.join(directory, `deskband-frame-${theme}.png`), image);
+  }
+}
+
+function queueDeskBandFrames(directory, symbol, quote) {
+  frameRenderQueue = frameRenderQueue
+    .catch(() => undefined)
+    .then(() => writeDeskBandFrames(directory, symbol, quote))
+    .catch((error) => console.error("Could not render the DeskBand frame:", error));
+}
+
 function writeDeskBandState(symbol, quote, error = null) {
   const directory = path.join(process.env.LOCALAPPDATA || app.getPath("userData"), "TickerPin");
   const stateFile = path.join(directory, "deskband-state.txt");
@@ -118,7 +155,9 @@ function writeDeskBandState(symbol, quote, error = null) {
   try {
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(stateFile, fields.join("\t"), "utf8");
-  } catch {
+    queueDeskBandFrames(directory, symbol, quote);
+  } catch (error) {
+    console.error("Could not update the DeskBand state:", error);
     // A stale band value is preferable to interrupting quote updates.
   }
 }

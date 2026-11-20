@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -12,7 +10,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("TickerPin DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
 
 namespace TickerPin.Native
 {
@@ -153,9 +151,13 @@ namespace TickerPin.Native
         private readonly Timer refreshTimer;
         private readonly ToolTip toolTip;
         private readonly string statePath;
+        private readonly string frameDirectory;
         private string rawState = String.Empty;
         private QuoteState quote = QuoteState.Loading();
         private bool lightTaskbar;
+        private Bitmap renderedFrame;
+        private DateTime renderedFrameWriteTime;
+        private string renderedFramePath = String.Empty;
 
         public TickerPinDeskBand()
         {
@@ -167,7 +169,8 @@ namespace TickerPin.Native
             MinimumSize = new Size(285, 28);
             Size = new Size(335, 40);
             Cursor = Cursors.Hand;
-            statePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TickerPin", "deskband-state.txt");
+            frameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TickerPin");
+            statePath = Path.Combine(frameDirectory, "deskband-state.txt");
             toolTip = new ToolTip();
             refreshTimer = new Timer();
             refreshTimer.Interval = 500;
@@ -181,120 +184,21 @@ namespace TickerPin.Native
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            bool extendedSession = quote.ShowExtendedHours && (quote.Session == "PRE" || quote.Session == "POST");
-            Color background = extendedSession
-                ? (lightTaskbar ? Color.FromArgb(226, 230, 238) : Color.FromArgb(10, 13, 20))
-                : (lightTaskbar ? Color.FromArgb(245, 245, 245) : Color.FromArgb(24, 24, 24));
+            g.Clear(lightTaskbar ? Color.FromArgb(245, 245, 245) : Color.FromArgb(24, 24, 24));
+            if (renderedFrame != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.CompositingQuality = CompositingQuality.HighQuality;
+                g.DrawImage(renderedFrame, ClientRectangle);
+                return;
+            }
             Color foreground = lightTaskbar ? Color.FromArgb(28, 34, 45) : Color.White;
-            Color muted = lightTaskbar ? Color.FromArgb(92, 103, 121) : Color.FromArgb(190, 198, 211);
-            Color accent = quote.Direction == "up" ? Color.FromArgb(53, 211, 153)
-                : quote.Direction == "down" ? Color.FromArgb(255, 112, 133)
-                : Color.FromArgb(116, 142, 248);
-
-            g.Clear(background);
-            float scale = Math.Max(1.0f, g.DpiX / 96.0f);
-            float contentLeft = 6 * scale;
-            if (quote.ShowTitle)
+            using (Font font = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point))
             {
-                Rectangle titleRect = new Rectangle((int)contentLeft, 0, (int)(52 * scale), Height);
-                using (Font titleFont = new Font("Segoe UI", 7.0f, FontStyle.Bold, GraphicsUnit.Point))
-                {
-                    TextRenderer.DrawText(g, "TickerPin", titleFont, titleRect, muted,
-                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-                }
-                contentLeft += 54 * scale;
+                TextRenderer.DrawText(g, "TickerPin is starting…", font, ClientRectangle, foreground,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             }
-
-            RectangleF chartBox = new RectangleF(contentLeft, 5 * scale, 82 * scale, Math.Max(18 * scale, Height - 10 * scale));
-            DrawMiniChart(g, chartBox, accent, muted);
-
-            int left = (int)(chartBox.Right + 8 * scale);
-            int available = Math.Max(40, Width - left - 5);
-            Rectangle symbolRect = new Rectangle(left, 2, available, Math.Max(16, Height / 2));
-            Rectangle valueRect = new Rectangle(left, Height / 2 - 1, available, Math.Max(15, Height / 2));
-            using (Font symbolFont = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point))
-            using (Font valueFont = new Font("Segoe UI", 8.0f, FontStyle.Regular, GraphicsUnit.Point))
-            {
-                TextRenderer.DrawText(g, quote.Symbol, symbolFont, symbolRect, foreground,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-                string detail = quote.Price;
-                if (!String.IsNullOrWhiteSpace(quote.Percent)) detail += "  " + quote.Percent;
-                if (extendedSession) detail += quote.Session == "POST" ? "  AH" : "  PRE";
-                TextRenderer.DrawText(g, detail, valueFont, valueRect, String.IsNullOrWhiteSpace(quote.Percent) ? muted : accent,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-            }
-        }
-
-        private void DrawMiniChart(Graphics g, RectangleF box, Color accent, Color muted)
-        {
-            using (SolidBrush panelBrush = new SolidBrush(Color.FromArgb(lightTaskbar ? 25 : 32, muted)))
-            using (Pen gridPen = new Pen(Color.FromArgb(lightTaskbar ? 55 : 52, muted), 1.0f))
-            {
-                g.FillRectangle(panelBrush, box);
-                g.DrawLine(gridPen, box.Left, box.Top + box.Height / 2, box.Right, box.Top + box.Height / 2);
-            }
-
-            if (quote.Series == null || quote.Series.Count < 2) return;
-            long minTime = quote.Series[0].Time;
-            long maxTime = quote.Series[quote.Series.Count - 1].Time;
-            if (maxTime <= minTime) return;
-
-            if (quote.ShowExtendedHours)
-            {
-                Color shade = lightTaskbar ? Color.FromArgb(44, 54, 64, 87) : Color.FromArgb(70, 0, 0, 0);
-                using (SolidBrush shadeBrush = new SolidBrush(shade))
-                {
-                    if (quote.RegularStart > minTime)
-                    {
-                        float edge = TimeX(Math.Min(quote.RegularStart, maxTime), minTime, maxTime, box);
-                        g.FillRectangle(shadeBrush, box.Left, box.Top, Math.Max(0, edge - box.Left), box.Height);
-                    }
-                    if (quote.RegularEnd > 0 && quote.RegularEnd < maxTime)
-                    {
-                        float edge = TimeX(Math.Max(quote.RegularEnd, minTime), minTime, maxTime, box);
-                        g.FillRectangle(shadeBrush, edge, box.Top, Math.Max(0, box.Right - edge), box.Height);
-                    }
-                }
-            }
-
-            double minimum = Double.MaxValue;
-            double maximum = Double.MinValue;
-            foreach (DataPoint point in quote.Series)
-            {
-                minimum = Math.Min(minimum, point.Price);
-                maximum = Math.Max(maximum, point.Price);
-            }
-            if (maximum <= minimum)
-            {
-                double padding = Math.Max(Math.Abs(maximum) * 0.002, 0.01);
-                minimum -= padding;
-                maximum += padding;
-            }
-
-            PointF[] points = new PointF[quote.Series.Count];
-            for (int index = 0; index < quote.Series.Count; index++)
-            {
-                DataPoint point = quote.Series[index];
-                float x = TimeX(point.Time, minTime, maxTime, box);
-                float y = box.Bottom - (float)((point.Price - minimum) / (maximum - minimum)) * box.Height;
-                points[index] = new PointF(x, Math.Max(box.Top, Math.Min(box.Bottom, y)));
-            }
-            using (Pen linePen = new Pen(accent, 1.7f))
-            using (SolidBrush dotBrush = new SolidBrush(accent))
-            {
-                linePen.LineJoin = LineJoin.Round;
-                linePen.StartCap = LineCap.Round;
-                linePen.EndCap = LineCap.Round;
-                g.DrawLines(linePen, points);
-                PointF last = points[points.Length - 1];
-                g.FillEllipse(dotBrush, last.X - 2.2f, last.Y - 2.2f, 4.4f, 4.4f);
-            }
-        }
-
-        private static float TimeX(long time, long minimum, long maximum, RectangleF box)
-        {
-            return box.Left + (float)(time - minimum) / (float)(maximum - minimum) * box.Width;
         }
 
         protected override void OnMouseClick(MouseEventArgs e)
@@ -303,24 +207,60 @@ namespace TickerPin.Native
             if (e.Button == MouseButtons.Left) LaunchSettings();
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                refreshTimer.Dispose();
+                toolTip.Dispose();
+                if (renderedFrame != null) renderedFrame.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
         private void RefreshState()
         {
             try
             {
-                if (!File.Exists(statePath)) return;
-                string next = File.ReadAllText(statePath);
-                if (next == rawState) return;
-                QuoteState parsed = QuoteState.Parse(next);
-                rawState = next;
-                quote = parsed;
-                toolTip.SetToolTip(this, parsed.ToolTip);
+                if (File.Exists(statePath))
+                {
+                    string next = File.ReadAllText(statePath);
+                    if (next != rawState)
+                    {
+                        QuoteState parsed = QuoteState.Parse(next);
+                        rawState = next;
+                        quote = parsed;
+                        toolTip.SetToolTip(this, parsed.ToolTip);
+                    }
+                }
                 ReadTheme();
-                Invalidate();
+                RefreshFrame();
             }
             catch
             {
                 // Keep the last valid quote while the producer replaces the file.
             }
+        }
+
+        private void RefreshFrame()
+        {
+            string nextPath = Path.Combine(frameDirectory, lightTaskbar ? "deskband-frame-light.png" : "deskband-frame-dark.png");
+            if (!File.Exists(nextPath)) return;
+            DateTime nextWriteTime = File.GetLastWriteTimeUtc(nextPath);
+            if (nextPath == renderedFramePath && nextWriteTime == renderedFrameWriteTime) return;
+
+            Bitmap nextFrame;
+            using (FileStream stream = new FileStream(nextPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (Image source = Image.FromStream(stream))
+            {
+                nextFrame = new Bitmap(source);
+            }
+            Bitmap previous = renderedFrame;
+            renderedFrame = nextFrame;
+            renderedFramePath = nextPath;
+            renderedFrameWriteTime = nextWriteTime;
+            if (previous != null) previous.Dispose();
+            Invalidate();
         }
 
         private void ReadTheme()
@@ -456,59 +396,24 @@ namespace TickerPin.Native
             internal string Symbol;
             internal string Price;
             internal string Percent;
-            internal string Direction;
-            internal string MarketState;
             internal string Session;
             internal string Error;
-            internal bool ShowTitle;
-            internal bool ShowExtendedHours;
-            internal long RegularStart;
-            internal long RegularEnd;
-            internal List<DataPoint> Series;
             internal string ToolTip { get { return String.IsNullOrWhiteSpace(Error) ? Symbol + " " + Price + " " + Percent + (String.IsNullOrWhiteSpace(Session) ? "" : " · " + Session) : Symbol + " — " + Error; } }
 
             internal static QuoteState Loading()
             {
-                return new QuoteState { Symbol = "TickerPin", Price = "Loading…", Percent = "", Direction = "neutral", MarketState = "", Session = "", Error = "", Series = new List<DataPoint>() };
+                return new QuoteState { Symbol = "TickerPin", Price = "Loading…", Percent = "", Session = "", Error = "" };
             }
 
             internal static QuoteState Parse(string value)
             {
                 string[] parts = value.Split('\t');
                 if (parts.Length < 7) return Loading();
-                QuoteState result = new QuoteState {
-                    Symbol = parts[0], Price = parts[1], Percent = parts[2], Direction = parts[3],
-                    MarketState = parts[4], Error = parts[6],
-                    ShowTitle = parts.Length > 7 && parts[7] == "1",
-                    Session = parts.Length > 8 ? parts[8] : parts[4],
-                    ShowExtendedHours = parts.Length <= 11 || parts[11] == "1",
-                    Series = new List<DataPoint>()
+                return new QuoteState {
+                    Symbol = parts[0], Price = parts[1], Percent = parts[2],
+                    Error = parts[6], Session = parts.Length > 8 ? parts[8] : parts[4]
                 };
-                if (parts.Length > 9) Int64.TryParse(parts[9], out result.RegularStart);
-                if (parts.Length > 10) Int64.TryParse(parts[10], out result.RegularEnd);
-                if (parts.Length > 12 && !String.IsNullOrWhiteSpace(parts[12]))
-                {
-                    string[] encodedPoints = parts[12].Split(';');
-                    foreach (string encodedPoint in encodedPoints)
-                    {
-                        string[] values = encodedPoint.Split(',');
-                        long time;
-                        double price;
-                        if (values.Length == 2 && Int64.TryParse(values[0], out time)
-                            && Double.TryParse(values[1], NumberStyles.Float, CultureInfo.InvariantCulture, out price))
-                        {
-                            result.Series.Add(new DataPoint { Time = time, Price = price });
-                        }
-                    }
-                }
-                return result;
             }
-        }
-
-        private sealed class DataPoint
-        {
-            internal long Time;
-            internal double Price;
         }
     }
 

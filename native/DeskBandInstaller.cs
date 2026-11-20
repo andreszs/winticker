@@ -22,7 +22,8 @@ namespace TickerPin.Native
         private const string BandClsid = "{8B9C6CF8-6F58-4B55-8E7D-3F74E0D6A1C2}";
         private const string CategoryClsid = "{00021492-0000-0000-C000-000000000046}";
         private const string TrayBandServiceClsid = "E6442437-6C68-4F52-94DD-2CFED267EFB9";
-        private const string AssemblyName = "TickerPinDeskBand, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null";
+        private const string AssemblyName = "TickerPinDeskBand, Version=2.0.0.0, Culture=neutral, PublicKeyToken=null";
+        private const string AssemblyVersion = "2.0.0.0";
         private const string ClassName = "TickerPin.Native.TickerPinDeskBand";
         private const string RuntimeVersion = "v4.0.30319";
 
@@ -90,7 +91,7 @@ namespace TickerPin.Native
                 using (RegistryKey server = clsid.CreateSubKey("InprocServer32"))
                 {
                     WriteServerValues(server, dllPath);
-                    using (RegistryKey version = server.CreateSubKey("1.0.0.0")) WriteServerValues(version, dllPath);
+                    using (RegistryKey version = server.CreateSubKey(AssemblyVersion)) WriteServerValues(version, dllPath);
                 }
                 using (RegistryKey category = clsid.CreateSubKey(@"Implemented Categories\" + CategoryClsid)) { }
             }
@@ -109,7 +110,7 @@ namespace TickerPin.Native
         private static void WriteServerValues(RegistryKey key, string dllPath)
         {
             key.SetValue(null, "mscoree.dll");
-            key.SetValue("ThreadingModel", "Both");
+            key.SetValue("ThreadingModel", "Apartment");
             key.SetValue("Class", ClassName);
             key.SetValue("Assembly", AssemblyName);
             key.SetValue("RuntimeVersion", RuntimeVersion);
