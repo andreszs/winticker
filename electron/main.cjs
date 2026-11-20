@@ -107,7 +107,20 @@ function writeFrameFile(filePath, buffer) {
   }
 }
 
+function readDeskBandMetrics(directory) {
+  try {
+    const [width, height, dpi] = fs.readFileSync(path.join(directory, "deskband-metrics.txt"), "utf8").trim().split("\t").map(Number);
+    if (width >= 120 && width <= 800 && height >= 20 && height <= 100) {
+      return { width, height, dpi: Number.isFinite(dpi) ? dpi : 96 };
+    }
+  } catch {
+    // The native host publishes its exact client size after it is loaded.
+  }
+  return { width: 289, height: 28, dpi: 96 };
+}
+
 async function writeDeskBandFrames(directory, symbol, quote) {
+  const metrics = readDeskBandMetrics(directory);
   for (const theme of ["light", "dark"]) {
     const svg = renderDeskBandSvg({
       quote,
@@ -117,6 +130,8 @@ async function writeDeskBandFrames(directory, symbol, quote) {
       showTitle: settings.showTitle,
       showExtendedHours: settings.showExtendedHours,
       theme,
+      width: metrics.width,
+      height: metrics.height,
     });
     const image = await sharp(Buffer.from(svg)).png().toBuffer();
     writeFrameFile(path.join(directory, `deskband-frame-${theme}.png`), image);

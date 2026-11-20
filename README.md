@@ -14,7 +14,7 @@ The first installation displays a Windows confirmation asking whether to add the
 
 Closing or minimizing the settings window removes it from the taskbar while the native DeskBand keeps showing the rotating quote. Click the band to reopen settings. Extended-hours points and shading are enabled by default and can be disabled in settings; the optional `TickerPin` label is disabled by default.
 
-The stable native host reads `deskband-frame-light.png` or `deskband-frame-dark.png` from `%LOCALAPPDATA%\TickerPin`. Electron regenerates both frames whenever the quote rotates or settings change. Visual updates therefore require only a TickerPin restart; they do not require unloading the DeskBand from Explorer.
+The stable native host publishes its exact client width, height and DPI in `%LOCALAPPDATA%\TickerPin\deskband-metrics.txt`, then reads a matching `deskband-frame-light.png` or `deskband-frame-dark.png`. Electron regenerates both transparent frames whenever the quote rotates or settings change. Frames use a shared integer dot matrix for the background, chart and 5×7 glyphs; the host composites them over Explorer at 1:1 with no interpolation. Visual updates therefore require only a TickerPin restart.
 
 ## Development
 

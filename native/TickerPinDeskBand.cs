@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("TickerPin DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.1.0.0")]
 
 namespace TickerPin.Native
 {
@@ -29,6 +29,15 @@ namespace TickerPin.Native
         public int x;
         public int y;
         public POINTL(int xValue, int yValue) { x = xValue; y = yValue; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -152,7 +161,9 @@ namespace TickerPin.Native
         private readonly ToolTip toolTip;
         private readonly string statePath;
         private readonly string frameDirectory;
+        private readonly string metricsPath;
         private string rawState = String.Empty;
+        private string rawMetrics = String.Empty;
         private QuoteState quote = QuoteState.Loading();
         private bool lightTaskbar;
         private Bitmap renderedFrame;
@@ -171,6 +182,7 @@ namespace TickerPin.Native
             Cursor = Cursors.Hand;
             frameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TickerPin");
             statePath = Path.Combine(frameDirectory, "deskband-state.txt");
+            metricsPath = Path.Combine(frameDirectory, "deskband-metrics.txt");
             toolTip = new ToolTip();
             refreshTimer = new Timer();
             refreshTimer.Interval = 500;
@@ -184,13 +196,10 @@ namespace TickerPin.Native
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
-            g.Clear(lightTaskbar ? Color.FromArgb(245, 245, 245) : Color.FromArgb(24, 24, 24));
-            if (renderedFrame != null)
+            if (renderedFrame != null && renderedFrame.Width == ClientSize.Width && renderedFrame.Height == ClientSize.Height)
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.CompositingQuality = CompositingQuality.HighQuality;
-                g.DrawImage(renderedFrame, ClientRectangle);
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.DrawImageUnscaled(renderedFrame, 0, 0);
                 return;
             }
             Color foreground = lightTaskbar ? Color.FromArgb(28, 34, 45) : Color.White;
@@ -199,6 +208,27 @@ namespace TickerPin.Native
                 TextRenderer.DrawText(g, "TickerPin is starting…", font, ClientRectangle, foreground,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            RECT bounds = new RECT { Left = 0, Top = 0, Right = ClientSize.Width, Bottom = ClientSize.Height };
+            IntPtr hdc = IntPtr.Zero;
+            try
+            {
+                hdc = e.Graphics.GetHdc();
+                if (NativeMethods.DrawThemeParentBackground(Handle, hdc, ref bounds) == 0) return;
+            }
+            catch { }
+            finally { if (hdc != IntPtr.Zero) e.Graphics.ReleaseHdc(hdc); }
+            e.Graphics.Clear(lightTaskbar ? Color.FromArgb(245, 245, 245) : Color.FromArgb(24, 24, 24));
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            PublishMetrics();
+            Invalidate();
         }
 
         protected override void OnMouseClick(MouseEventArgs e)
@@ -234,6 +264,7 @@ namespace TickerPin.Native
                     }
                 }
                 ReadTheme();
+                PublishMetrics();
                 RefreshFrame();
             }
             catch
@@ -253,6 +284,7 @@ namespace TickerPin.Native
             using (FileStream stream = new FileStream(nextPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (Image source = Image.FromStream(stream))
             {
+                if (source.Width != ClientSize.Width || source.Height != ClientSize.Height) return;
                 nextFrame = new Bitmap(source);
             }
             Bitmap previous = renderedFrame;
@@ -261,6 +293,19 @@ namespace TickerPin.Native
             renderedFrameWriteTime = nextWriteTime;
             if (previous != null) previous.Dispose();
             Invalidate();
+        }
+
+        private void PublishMetrics()
+        {
+            if (String.IsNullOrEmpty(metricsPath) || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            uint dpi = 96;
+            try { if (IsHandleCreated) dpi = NativeMethods.GetDpiForWindow(Handle); }
+            catch { dpi = 96; }
+            string next = ClientSize.Width + "\t" + ClientSize.Height + "\t" + dpi + "\t" + (lightTaskbar ? "light" : "dark");
+            if (next == rawMetrics) return;
+            Directory.CreateDirectory(frameDirectory);
+            File.WriteAllText(metricsPath, next);
+            rawMetrics = next;
         }
 
         private void ReadTheme()
@@ -423,5 +468,7 @@ namespace TickerPin.Native
         [DllImport("user32.dll", SetLastError = true)] internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)] internal static extern int GetWindowLong(IntPtr hWnd, int nIndex);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)] internal static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(IntPtr hWnd);
+        [DllImport("uxtheme.dll")] internal static extern int DrawThemeParentBackground(IntPtr hwnd, IntPtr hdc, ref RECT rect);
     }
 }

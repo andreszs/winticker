@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { chartGeometry, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
+const { layoutMatrix, normalizeMatrixText, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -16,28 +16,42 @@ const quote = {
   ],
 };
 
-test("renders the real intraday series in an external DeskBand frame", () => {
-  const svg = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", percent: "+1.25%", theme: "dark" });
-  assert.match(svg, /<polyline points=/);
-  assert.match(svg, />AAPL<\/text>/);
-  assert.match(svg, /AH<\/text>/);
-  assert.match(svg, /#0c1019/);
-  assert.match(svg, /font-size="27"[^>]*>AAPL<\/text>/);
-  assert.match(svg, /font-size="23"[^>]*>\$105\.00/);
-  assert.doesNotMatch(svg, />TickerPin<\/text>/);
+test("renders an exact-size transparent dot-matrix frame", () => {
+  const svg = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", theme: "dark", width: 289, height: 28 });
+  assert.match(svg, /width="289" height="28"/);
+  assert.match(svg, /shape-rendering="crispEdges"/);
+  assert.match(svg, /#55e6a5/);
+  assert.match(svg, /#7192ad/);
+  assert.doesNotMatch(svg, /<text|<polyline/);
+  assert.doesNotMatch(svg, /<rect[^>]+width="289"[^>]+height="28"/);
 });
 
-test("can omit extended-hours shading and display the optional title", () => {
-  const svg = renderDeskBandSvg({ quote, symbol: "AAPL", showTitle: true, showExtendedHours: false, theme: "light" });
-  assert.match(svg, />TickerPin<\/text>/);
-  assert.doesNotMatch(svg, /#d1d6e0/);
-  assert.doesNotMatch(svg, /AH<\/text>/);
+test("uses one matrix for the background, graph and 5x7 glyphs", () => {
+  const layout = layoutMatrix(289, 28, "GOOGL $269.88".length);
+  assert.equal(layout.pitch, 3);
+  assert.equal(layout.activeDot, 2);
+  assert.equal(layout.textY, 4);
+  assert.equal((layout.textX - 1) % layout.pitch, 0);
 });
 
-test("maps the first and last samples to the chart edges", () => {
-  const box = { x: 12, y: 10, width: 164, height: 60 };
-  const geometry = chartGeometry(quote.series, box);
-  assert.equal(geometry.x(100), 12);
-  assert.equal(geometry.x(450), 176);
-  assert.match(geometry.points, /^12\.0,/);
+test("uses the full height of a 40-pixel taskbar without scaling", () => {
+  const layout = layoutMatrix(335, 40, "GOOGL $269.88".length);
+  assert.equal(layout.pitch, 4);
+  assert.equal(layout.activeDot, 3);
+  assert.equal(layout.capacity, 13);
+});
+
+test("condenses long one-line quotes without fractional coordinates", () => {
+  const layout = layoutMatrix(289, 28, 24);
+  assert.equal(layout.pitch, 2);
+  assert.ok(layout.capacity >= 24);
+  assert.equal((layout.textX - 1) % layout.pitch, 0);
+});
+
+test("can omit extended-hours matrix shading and add the compact title", () => {
+  const withoutExtended = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", showExtendedHours: false, theme: "light" });
+  const withTitle = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", showTitle: true, showExtendedHours: false, theme: "light" });
+  assert.doesNotMatch(withoutExtended, /#587590/);
+  assert.notEqual(withTitle, withoutExtended);
+  assert.equal(normalizeMatrixText("Brk-b — $1,25"), "BRK-B - $1,25");
 });
