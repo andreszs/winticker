@@ -1,0 +1,18 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("tickerPin", {
+  bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
+  saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
+  refreshQuotes: () => ipcRenderer.invoke("quotes:refresh"),
+  hideWindow: () => ipcRenderer.invoke("window:hide"),
+  onQuotesUpdated: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("quotes:updated", listener);
+    return () => ipcRenderer.removeListener("quotes:updated", listener);
+  },
+  onStatusUpdated: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("status:updated", listener);
+    return () => ipcRenderer.removeListener("status:updated", listener);
+  },
+});

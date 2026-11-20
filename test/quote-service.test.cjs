@@ -1,0 +1,62 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { downsampleSeries, parseYahooQuote } = require("../lib/quote-service.cjs");
+
+test("parses a Yahoo chart response and calculates daily change", () => {
+  const quote = parseYahooQuote("AAPL", {
+    chart: {
+      result: [{
+        meta: {
+          regularMarketPrice: 210,
+          chartPreviousClose: 200,
+          currency: "USD",
+          shortName: "Apple Inc.",
+          fullExchangeName: "NasdaqGS",
+          marketState: "REGULAR",
+        },
+      }],
+    },
+  }, new Date("2026-11-20T12:00:00Z"));
+  assert.equal(quote.price, 210);
+  assert.equal(quote.change, 10);
+  assert.equal(quote.changePercent, 5);
+  assert.equal(quote.fetchedAt, "2026-11-20T12:00:00.000Z");
+});
+
+test("rejects a response without a market price", () => {
+  assert.throws(() => parseYahooQuote("NOPE", { chart: { result: [] } }), /No quote data/);
+});
+
+test("builds an intraday series and filters extended-hours points when disabled", () => {
+  const payload = {
+    chart: { result: [{
+      meta: {
+        regularMarketPrice: 103,
+        chartPreviousClose: 99,
+        tradingPeriods: {
+          pre: [[{ start: 100, end: 200 }]],
+          regular: [[{ start: 200, end: 400 }]],
+          post: [[{ start: 400, end: 500 }]],
+        },
+      },
+      timestamp: [150, 250, 350, 450],
+      indicators: { quote: [{ close: [100, 101, 103, 104] }] },
+    }] },
+  };
+  const extended = parseYahooQuote("TEST", payload, new Date(450_000), { showExtendedHours: true });
+  assert.equal(extended.session, "POST");
+  assert.equal(extended.price, 104);
+  assert.deepEqual(extended.series.map((point) => point.time), [150, 250, 350, 450]);
+
+  const regular = parseYahooQuote("TEST", payload, new Date(450_000), { showExtendedHours: false });
+  assert.equal(regular.price, 103);
+  assert.deepEqual(regular.series.map((point) => point.time), [250, 350]);
+});
+
+test("downsamples long series while retaining the first and last points", () => {
+  const points = Array.from({ length: 200 }, (_, index) => ({ time: index, price: index }));
+  const result = downsampleSeries(points, 20);
+  assert.equal(result.length, 20);
+  assert.deepEqual(result[0], points[0]);
+  assert.deepEqual(result.at(-1), points.at(-1));
+});

@@ -1,0 +1,195 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.Win32;
+
+namespace TickerPin.Native
+{
+    [ComImport]
+    [Guid("6D67E846-5B9C-4DB8-9CBC-DDE12F4254F1")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface ITrayDeskBand
+    {
+        [PreserveSig] int ShowDeskBand(ref Guid clsid);
+        [PreserveSig] int HideDeskBand(ref Guid clsid);
+        [PreserveSig] int IsDeskBandShown(ref Guid clsid);
+        [PreserveSig] int DeskBandRegistrationChanged();
+    }
+
+    internal static class DeskBandInstaller
+    {
+        private const string BandClsid = "{8B9C6CF8-6F58-4B55-8E7D-3F74E0D6A1C2}";
+        private const string CategoryClsid = "{00021492-0000-0000-C000-000000000046}";
+        private const string TrayBandServiceClsid = "E6442437-6C68-4F52-94DD-2CFED267EFB9";
+        private const string AssemblyName = "TickerPinDeskBand, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null";
+        private const string ClassName = "TickerPin.Native.TickerPinDeskBand";
+        private const string RuntimeVersion = "v4.0.30319";
+
+        public static int Main(string[] args)
+        {
+            if (args.Length < 1)
+            {
+                Console.Error.WriteLine("Usage: DeskBandInstaller install|uninstall|show|show-wait|hide|status [dll] [electron] [project]");
+                return 2;
+            }
+
+            try
+            {
+                string action = args[0].ToLowerInvariant();
+                if (action == "install")
+                {
+                    if (args.Length < 4) throw new ArgumentException("Install requires DLL, Electron executable and project paths.");
+                    int existingVisibility = IsShown();
+                    Register(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), Path.GetFullPath(args[3]));
+                    NotifyRegistrationChanged();
+                    if (existingVisibility == 0)
+                    {
+                        Console.WriteLine("TickerPin DeskBand registered and already visible. The updated DLL will load with the next Explorer session.");
+                        return 0;
+                    }
+                    int result = Show(true);
+                    Console.WriteLine("TickerPin DeskBand registered. ShowDeskBand HRESULT: 0x" + result.ToString("X8"));
+                    return result < 0 ? 1 : 0;
+                }
+                if (action == "uninstall")
+                {
+                    Show(false);
+                    Unregister();
+                    NotifyRegistrationChanged();
+                    Console.WriteLine("TickerPin DeskBand unregistered.");
+                    return 0;
+                }
+                if (action == "show") return Show(true) < 0 ? 1 : 0;
+                if (action == "show-wait") return ShowAndWait();
+                if (action == "hide") return Show(false) < 0 ? 1 : 0;
+                if (action == "status")
+                {
+                    int status = IsShown();
+                    Console.WriteLine("IsDeskBandShown HRESULT: 0x" + status.ToString("X8"));
+                    return status < 0 ? 1 : 0;
+                }
+                throw new ArgumentException("Unknown action: " + action);
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error.ToString());
+                return 1;
+            }
+        }
+
+        private static void Register(string dllPath, string electronPath, string projectPath)
+        {
+            if (!File.Exists(dllPath)) throw new FileNotFoundException("DeskBand DLL not found.", dllPath);
+            if (!File.Exists(electronPath)) throw new FileNotFoundException("Electron executable not found.", electronPath);
+
+            string clsidPath = @"Software\Classes\CLSID\" + BandClsid;
+            using (RegistryKey clsid = Registry.CurrentUser.CreateSubKey(clsidPath))
+            {
+                clsid.SetValue(null, "TickerPin");
+                using (RegistryKey server = clsid.CreateSubKey("InprocServer32"))
+                {
+                    WriteServerValues(server, dllPath);
+                    using (RegistryKey version = server.CreateSubKey("1.0.0.0")) WriteServerValues(version, dllPath);
+                }
+                using (RegistryKey category = clsid.CreateSubKey(@"Implemented Categories\" + CategoryClsid)) { }
+            }
+
+            using (RegistryKey approved = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved"))
+                approved.SetValue(BandClsid, "TickerPin");
+            using (RegistryKey app = Registry.CurrentUser.CreateSubKey(@"Software\TickerPin"))
+            {
+                app.SetValue("ElectronPath", electronPath);
+                app.SetValue("ProjectPath", projectPath);
+                app.SetValue("DeskBandDll", dllPath);
+            }
+            NativeMethods.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        private static void WriteServerValues(RegistryKey key, string dllPath)
+        {
+            key.SetValue(null, "mscoree.dll");
+            key.SetValue("ThreadingModel", "Both");
+            key.SetValue("Class", ClassName);
+            key.SetValue("Assembly", AssemblyName);
+            key.SetValue("RuntimeVersion", RuntimeVersion);
+            key.SetValue("CodeBase", new Uri(dllPath).AbsoluteUri);
+        }
+
+        private static void Unregister()
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\CLSID\" + BandClsid, false);
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\TickerPin", false);
+            using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved", true))
+                if (approved != null) approved.DeleteValue(BandClsid, false);
+        }
+
+        private static ITrayDeskBand GetService()
+        {
+            Type type = Type.GetTypeFromCLSID(new Guid(TrayBandServiceClsid), true);
+            return (ITrayDeskBand)Activator.CreateInstance(type);
+        }
+
+        private static void NotifyRegistrationChanged()
+        {
+            ITrayDeskBand service = null;
+            try { service = GetService(); service.DeskBandRegistrationChanged(); }
+            finally { if (service != null && Marshal.IsComObject(service)) Marshal.FinalReleaseComObject(service); }
+        }
+
+        private static int Show(bool visible)
+        {
+            ITrayDeskBand service = null;
+            try
+            {
+                service = GetService();
+                Guid clsid = new Guid(BandClsid);
+                return visible ? service.ShowDeskBand(ref clsid) : service.HideDeskBand(ref clsid);
+            }
+            finally { if (service != null && Marshal.IsComObject(service)) Marshal.FinalReleaseComObject(service); }
+        }
+
+        private static int IsShown()
+        {
+            ITrayDeskBand service = null;
+            try
+            {
+                service = GetService();
+                Guid clsid = new Guid(BandClsid);
+                return service.IsDeskBandShown(ref clsid);
+            }
+            finally { if (service != null && Marshal.IsComObject(service)) Marshal.FinalReleaseComObject(service); }
+        }
+
+        private static int ShowAndWait()
+        {
+            ITrayDeskBand service = null;
+            try
+            {
+                service = GetService();
+                Guid clsid = new Guid(BandClsid);
+                int showResult = service.ShowDeskBand(ref clsid);
+                Console.WriteLine("ShowDeskBand HRESULT: 0x" + showResult.ToString("X8"));
+                if (showResult < 0) return 1;
+                for (int attempt = 0; attempt < 120; attempt++)
+                {
+                    int status = service.IsDeskBandShown(ref clsid);
+                    if (status == 0)
+                    {
+                        Console.WriteLine("TickerPin DeskBand is visible.");
+                        return 0;
+                    }
+                    Thread.Sleep(500);
+                }
+                Console.Error.WriteLine("TickerPin DeskBand was not confirmed within 60 seconds.");
+                return 3;
+            }
+            finally { if (service != null && Marshal.IsComObject(service)) Marshal.FinalReleaseComObject(service); }
+        }
+    }
+
+    internal static class NativeMethods
+    {
+        [DllImport("shell32.dll")] internal static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+    }
+}

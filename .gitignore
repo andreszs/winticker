@@ -1,0 +1,7 @@
+node_modules/
+npm-debug.log*
+release/
+dist/
+native/bin/
+.DS_Store
+Thumbs.db

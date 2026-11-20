@@ -1,0 +1,19 @@
+{
+  "name": "ticker-pin",
+  "version": "0.1.0",
+  "description": "A lightweight Windows tray app for rotating stock quotes.",
+  "author": "Andrés Zsögön",
+  "license": "MIT",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "check": "node --check electron/main.cjs && node --check electron/preload.cjs && node --check src/renderer.js && node --test",
+    "capture-ui": "electron scripts/capture-ui.cjs",
+    "deskband:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-deskband.ps1",
+    "deskband:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-deskband.ps1"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0"
+  }
+}

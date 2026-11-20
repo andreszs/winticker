@@ -1,0 +1,296 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  shell,
+  Tray,
+} = require("electron");
+const { fetchQuotes } = require("../lib/quote-service.cjs");
+const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
+const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
+
+if (process.platform === "win32") app.setAppUserModelId("net.argim.tickerpin");
+
+const hasLock = app.requestSingleInstanceLock();
+if (!hasLock) app.quit();
+
+let mainWindow = null;
+let tray = null;
+let settings = { ...DEFAULT_SETTINGS, symbols: [...DEFAULT_SETTINGS.symbols] };
+let quotes = new Map();
+let quoteErrors = new Map();
+let currentIndex = 0;
+let rotationTimer = null;
+let refreshTimer = null;
+let refreshing = false;
+let quitting = false;
+let lastUpdated = null;
+
+function settingsPath() {
+  return path.join(app.getPath("userData"), "settings.json");
+}
+
+function loadSettings() {
+  try {
+    settings = normalizeSettings(JSON.parse(fs.readFileSync(settingsPath(), "utf8")));
+  } catch {
+    settings = normalizeSettings(DEFAULT_SETTINGS);
+  }
+}
+
+function persistSettings() {
+  fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+  fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+}
+
+function appIconDataUrl() {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#526fdf"/><stop offset="1" stop-color="#7891f6"/></linearGradient></defs>
+    <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#g)"/>
+    <path d="M31 92V39M31 92h67" fill="none" stroke="rgba(255,255,255,.42)" stroke-width="6" stroke-linecap="round"/>
+    <path d="M38 82 53 67l13 8 25-31" fill="none" stroke="white" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m77 44 16-3-1 16" fill="none" stroke="#4ee3b2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+}
+
+function trayImage(symbol, direction = "neutral") {
+  const label = String(symbol || "TP").replace(/[^A-Z0-9]/g, "").slice(0, 3) || "TP";
+  const fill = direction === "up" ? "#12946f" : direction === "down" ? "#d94762" : "#526fdf";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <rect x="1" y="1" width="30" height="30" rx="7" fill="${fill}"/>
+    <path d="M5 20V7M5 20h22" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="m7 17 5-5 4 3 8-9" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m20 6 5-1-1 5" fill="none" stroke="#b9ffe8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="16" y="28" text-anchor="middle" font-family="Segoe UI,Arial" font-size="6.5" font-weight="700" fill="white">${label}</text>
+  </svg>`;
+  const image = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
+  image.setTemplateImage(false);
+  return image;
+}
+
+function formatPrice(quote) {
+  if (!quote) return "Waiting for quote";
+  const currency = quote.currency === "USD" ? "$" : `${quote.currency} `;
+  const decimals = quote.price >= 100 ? 2 : quote.price >= 1 ? 2 : 4;
+  return `${currency}${quote.price.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+}
+
+function formatPercent(quote) {
+  if (!quote || !Number.isFinite(quote.changePercent)) return "";
+  const sign = quote.changePercent >= 0 ? "+" : "";
+  return `${sign}${quote.changePercent.toFixed(2)}%`;
+}
+
+function currentSymbol() {
+  if (!settings.symbols.length) return "TP";
+  currentIndex = ((currentIndex % settings.symbols.length) + settings.symbols.length) % settings.symbols.length;
+  return settings.symbols[currentIndex];
+}
+
+function writeDeskBandState(symbol, quote, error = null) {
+  const directory = path.join(process.env.LOCALAPPDATA || app.getPath("userData"), "TickerPin");
+  const stateFile = path.join(directory, "deskband-state.txt");
+  const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
+  const series = Array.isArray(quote?.series)
+    ? quote.series.map((point) => `${Math.trunc(point.time)},${Number(point.price).toFixed(5)}`).join(";")
+    : "";
+  const fields = [
+    symbol,
+    quote ? formatPrice(quote) : "—",
+    quote ? formatPercent(quote) : "",
+    direction,
+    quote?.marketState || "",
+    String(Date.now()),
+    error || "",
+    settings.showTitle ? "1" : "0",
+    quote?.session || quote?.marketState || "",
+    quote?.regularStart || "",
+    quote?.regularEnd || "",
+    settings.showExtendedHours ? "1" : "0",
+    series,
+  ].map((value) => String(value).replace(/[\t\r\n]/g, " "));
+  try {
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(stateFile, fields.join("\t"), "utf8");
+  } catch {
+    // A stale band value is preferable to interrupting quote updates.
+  }
+}
+
+function updateTray() {
+  const symbol = currentSymbol();
+  const quote = quotes.get(symbol);
+  writeDeskBandState(symbol, quote, quoteErrors.get(symbol));
+  if (!tray) return;
+  const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
+  tray.setImage(trayImage(symbol, direction));
+  tray.setToolTip(quote
+    ? `${symbol}  ${formatPrice(quote)}  ${formatPercent(quote)}\nTickerPin · ${quote.marketState || "Market data"}`
+    : `${symbol} · ${quoteErrors.get(symbol) || "Loading quote…"}\nTickerPin`);
+  rebuildTrayMenu();
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const quoteItems = settings.symbols.map((symbol) => {
+    const quote = quotes.get(symbol);
+    const label = quote
+      ? `${symbol.padEnd(7)} ${formatPrice(quote)}  ${formatPercent(quote)}`
+      : `${symbol.padEnd(7)} ${quoteErrors.has(symbol) ? "Unavailable" : "Loading…"}`;
+    return {
+      label,
+      click: () => shell.openExternal(`https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}`),
+    };
+  });
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "TickerPin", enabled: false },
+    { type: "separator" },
+    ...quoteItems,
+    { type: "separator" },
+    { label: refreshing ? "Refreshing quotes…" : "Refresh now", enabled: !refreshing, click: () => void refreshQuotes() },
+    { label: "Settings", click: showWindow },
+    { type: "separator" },
+    { label: "Quit TickerPin", click: () => { quitting = true; app.quit(); } },
+  ]));
+}
+
+function send(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+
+function snapshot() {
+  return {
+    settings,
+    quotes: settings.symbols.map((symbol) => quotes.get(symbol) || { symbol, error: quoteErrors.get(symbol) || null }),
+    refreshing,
+    lastUpdated,
+  };
+}
+
+async function refreshQuotes() {
+  if (refreshing) return snapshot();
+  refreshing = true;
+  quoteErrors.clear();
+  rebuildTrayMenu();
+  send("status:updated", { refreshing: true, lastUpdated });
+  try {
+    const results = await fetchQuotes(settings.symbols, { showExtendedHours: settings.showExtendedHours });
+    let successful = 0;
+    for (const result of results) {
+      if (result.ok) {
+        quotes.set(result.quote.symbol, result.quote);
+        successful += 1;
+      } else {
+        quoteErrors.set(result.symbol, result.error);
+      }
+    }
+    if (successful) lastUpdated = new Date().toISOString();
+  } catch (error) {
+    for (const symbol of settings.symbols) quoteErrors.set(symbol, error.message || String(error));
+  } finally {
+    refreshing = false;
+    updateTray();
+    const data = snapshot();
+    send("quotes:updated", data);
+    send("status:updated", { refreshing: false, lastUpdated, errors: quoteErrors.size });
+  }
+  return snapshot();
+}
+
+function startTimers() {
+  if (rotationTimer) clearInterval(rotationTimer);
+  if (refreshTimer) clearInterval(refreshTimer);
+  rotationTimer = setInterval(() => {
+    currentIndex = (currentIndex + 1) % settings.symbols.length;
+    updateTray();
+  }, settings.rotationSeconds * 1000);
+  refreshTimer = setInterval(() => void refreshQuotes(), settings.refreshMinutes * 60_000);
+}
+
+function showWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  showFromTray(mainWindow);
+}
+
+function createWindow() {
+  const dark = settings.theme === "dark" || (settings.theme === "system" && nativeTheme.shouldUseDarkColors);
+  mainWindow = new BrowserWindow({
+    width: 820,
+    height: 690,
+    minWidth: 720,
+    minHeight: 620,
+    show: false,
+    title: "TickerPin Settings",
+    backgroundColor: dark ? "#080d19" : "#f4f7fb",
+    icon: nativeImage.createFromDataURL(appIconDataUrl()),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  mainWindow.removeMenu();
+  mainWindow.loadFile(path.join(__dirname, "..", "src", "index.html"));
+  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.on("close", (event) => {
+    if (!quitting) {
+      event.preventDefault();
+      hideToTray(mainWindow);
+    }
+  });
+  mainWindow.on("minimize", (event) => {
+    event.preventDefault();
+    hideToTray(mainWindow);
+  });
+  mainWindow.on("closed", () => { mainWindow = null; });
+}
+
+function applyLoginSetting() {
+  if (process.platform !== "win32") return;
+  app.setLoginItemSettings({
+    openAtLogin: settings.launchAtLogin,
+    path: process.execPath,
+    args: app.isPackaged ? [] : [path.resolve(__dirname, "..")],
+  });
+}
+
+function registerIpc() {
+  ipcMain.handle("app:bootstrap", () => snapshot());
+  ipcMain.handle("quotes:refresh", () => refreshQuotes());
+  ipcMain.handle("window:hide", () => {
+    hideToTray(mainWindow);
+  });
+  ipcMain.handle("settings:save", async (_event, input) => {
+    settings = normalizeSettings(input);
+    currentIndex = Math.min(currentIndex, settings.symbols.length - 1);
+    persistSettings();
+    applyLoginSetting();
+    startTimers();
+    updateTray();
+    await refreshQuotes();
+    return snapshot();
+  });
+}
+
+app.on("second-instance", showWindow);
+app.on("before-quit", () => { quitting = true; });
+app.on("window-all-closed", () => {
+  // TickerPin keeps running in the notification area.
+});
+
+app.whenReady().then(() => {
+  loadSettings();
+  registerIpc();
+  applyLoginSetting();
+  writeDeskBandState(currentSymbol(), null, "Loading quote…");
+  createWindow();
+  startTimers();
+  void refreshQuotes();
+});

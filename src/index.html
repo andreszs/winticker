@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;" />
+    <title>TickerPin Settings</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><path d="M6 24V7M6 24h20"/><path d="m8 20 5-5 4 3 8-10"/><path d="m20 8 6-1-1 6"/></svg>
+          </div>
+          <div>
+            <strong>TickerPin</strong>
+            <span>Stock quotes in your system tray</span>
+          </div>
+        </div>
+        <div class="top-actions">
+          <div class="status-badge" id="statusBadge"><span class="status-dot"></span><strong>Connecting</strong></div>
+          <button class="icon-button" id="refreshButton" type="button" title="Refresh quotes" aria-label="Refresh quotes">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="intro">
+          <div>
+            <span class="eyebrow">WATCHLIST</span>
+            <h1>Your rotating market pins</h1>
+            <p>TickerPin cycles through these symbols in the Windows notification area. Hover the tray icon for the latest price, or right-click it to see the full list.</p>
+          </div>
+          <button class="button secondary" id="addSymbolButton" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Add stock
+          </button>
+        </section>
+
+        <section class="watchlist" id="watchlist" aria-label="Tracked stocks"></section>
+
+        <section class="settings-card">
+          <div class="setting-row">
+            <div class="setting-icon mint" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 17l5-5 3 3 7-8"/><path d="M14 7h5v5"/></svg>
+            </div>
+            <div class="setting-copy">
+              <strong>Refresh quotes</strong>
+              <span>One stock rotates in the tray every 5 seconds. Prices may be delayed.</span>
+            </div>
+            <select id="refreshMinutes" aria-label="Quote refresh interval">
+              <option value="1">Every minute</option>
+              <option value="5">Every 5 minutes</option>
+              <option value="15">Every 15 minutes</option>
+              <option value="30">Every 30 minutes</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-icon amber" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3v4M6.3 5.3l2.8 2.8M3 12h4M5.3 17.7l2.8-2.8M12 17v4M17.7 17.7l-2.8-2.8M17 12h4M17.7 6.3l-2.8 2.8"/><circle cx="12" cy="12" r="3"/></svg>
+            </div>
+            <div class="setting-copy">
+              <strong>Launch with Windows</strong>
+              <span>Start quietly and keep quotes available in the tray.</span>
+            </div>
+            <button class="toggle" id="launchAtLogin" type="button" role="switch" aria-checked="false"><span></span></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-icon violet" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M20 15.3A8 8 0 1 1 8.7 4a6.5 6.5 0 0 0 11.3 11.3z"/></svg>
+            </div>
+            <div class="setting-copy">
+              <strong>Appearance</strong>
+              <span>Match Windows or choose a fixed theme.</span>
+            </div>
+            <select id="theme" aria-label="Appearance">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v12M8 18h8"/></svg>
+            </div>
+            <div class="setting-copy">
+              <strong>Show TickerPin title</strong>
+              <span>Display the product name inside the taskbar band.</span>
+            </div>
+            <button class="toggle" id="showTitle" type="button" role="switch" aria-checked="false"><span></span></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-icon mint" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M3 12h3l2-5 4 10 3-7 2 2h4"/><path d="M4 20h16"/></svg>
+            </div>
+            <div class="setting-copy">
+              <strong>Show extended hours</strong>
+              <span>Include premarket and after-hours activity in the mini chart.</span>
+            </div>
+            <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-checked="true"><span></span></button>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <div class="provider"><span class="provider-dot"></span>Market data from Yahoo Finance</div>
+        <div class="last-updated" id="lastUpdated">Waiting for first update</div>
+        <div class="footer-actions">
+          <button class="button text" id="closeButton" type="button">Close to tray</button>
+          <button class="button primary" id="saveButton" type="button">Save changes</button>
+        </div>
+      </footer>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="renderer.js"></script>
+  </body>
+</html>
