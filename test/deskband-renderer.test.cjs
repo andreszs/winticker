@@ -89,7 +89,19 @@ test("supports column wipe, cell dissolve and continuous tape without moving the
   assert.match(wipe, /id="newWipe"/);
   assert.match(dissolve, /id="newDots"/);
   assert.match(tape, /clip-path="url\(#textClip\)"/);
+  assert.match(tape, /<clipPath id="textClip"><rect x="1"/);
   for (const svg of [wipe, dissolve, tape]) assert.match(svg, /<rect x="1" y="1" width="1" height="1"/);
+});
+
+test("continuous tape never renders a chart even when one is requested", () => {
+  const tape = renderAnimatedDeskBandSvg({
+    mode: "tape",
+    graphMode: "animated",
+    items: [{ quote, symbol: "AAPL", metric: "1.25%" }],
+    tapeOffsetCells: 2,
+  });
+  assert.match(tape, /<clipPath id="textClip"><rect x="1"/);
+  assert.doesNotMatch(tape, /#7192ad/);
 });
 
 test("uses discrete brightness levels", () => {

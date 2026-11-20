@@ -86,6 +86,7 @@ function updateSettingsAvailability() {
   elements.transitionScope.disabled = tape;
   elements.scrollDirection.disabled = !tape;
   elements.separator.disabled = !tape;
+  elements.graphMode.disabled = tape;
 }
 
 function openSettings() {
