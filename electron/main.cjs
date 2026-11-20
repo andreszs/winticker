@@ -12,7 +12,7 @@ const {
   Tray,
 } = require("electron");
 const { fetchQuotes } = require("../lib/quote-service.cjs");
-const { renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
+const { renderAnimatedDeskBandSvg } = require("../lib/deskband-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
 
@@ -27,12 +27,27 @@ let settings = { ...DEFAULT_SETTINGS, symbols: [...DEFAULT_SETTINGS.symbols] };
 let quotes = new Map();
 let quoteErrors = new Map();
 let currentIndex = 0;
-let rotationTimer = null;
+let animationTimer = null;
 let refreshTimer = null;
 let refreshing = false;
 let quitting = false;
 let lastUpdated = null;
-let frameRenderQueue = Promise.resolve();
+let pendingFrame = null;
+let frameWorkerRunning = false;
+let animation = {
+  itemIndex: 0,
+  nextItemIndex: 1,
+  holdRemainingMs: 0,
+  transitionStep: 0,
+  transitionSteps: 1,
+  inTransition: false,
+  tapeOffsetCells: 0,
+  graphReveal: 1,
+  pulseUntil: 0,
+};
+
+const MOTION_INTERVALS = Object.freeze({ slow: 160, classic: 100, fast: 60 });
+const TRANSITION_STEPS = Object.freeze({ instant: 1, vertical: 10, wipe: 7, dissolve: 7 });
 
 function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
@@ -109,42 +124,135 @@ function writeFrameFile(filePath, buffer) {
 
 function readDeskBandMetrics(directory) {
   try {
-    const [width, height, dpi] = fs.readFileSync(path.join(directory, "deskband-metrics.txt"), "utf8").trim().split("\t").map(Number);
+    const [widthValue, heightValue, dpiValue, themeValue] = fs.readFileSync(path.join(directory, "deskband-metrics.txt"), "utf8").trim().split("\t");
+    const width = Number(widthValue);
+    const height = Number(heightValue);
+    const dpi = Number(dpiValue);
     if (width >= 120 && width <= 800 && height >= 20 && height <= 100) {
-      return { width, height, dpi: Number.isFinite(dpi) ? dpi : 96 };
+      return { width, height, dpi: Number.isFinite(dpi) ? dpi : 96, theme: themeValue === "light" ? "light" : "dark" };
     }
   } catch {
     // The native host publishes its exact client size after it is loaded.
   }
-  return { width: 335, height: 40, dpi: 96 };
+  return { width: 335, height: 40, dpi: 96, theme: "dark" };
 }
 
-async function writeDeskBandFrames(directory, symbol, quote) {
+function compactNumber(value, maximumFractionDigits = 2) {
+  if (!Number.isFinite(Number(value))) return "—";
+  const number = Number(value);
+  const absolute = Math.abs(number);
+  if (absolute >= 1_000_000_000) return `${(number / 1_000_000_000).toFixed(1)}B`;
+  if (absolute >= 1_000_000) return `${(number / 1_000_000).toFixed(1)}M`;
+  if (absolute >= 1_000) return `${(number / 1_000).toFixed(1)}K`;
+  return number.toLocaleString("en-US", { maximumFractionDigits });
+}
+
+function metricKinds() {
+  if (settings.metricSequence === "price") return ["price"];
+  if (settings.metricSequence === "percent-price") return ["percent", "price"];
+  if (settings.metricSequence === "market-details") return ["percent", "price", "change", "volume", "range", "session"];
+  return ["percent"];
+}
+
+function metricText(kind, quote) {
+  if (!quote) return "—";
+  if (kind === "price") return formatPrice(quote);
+  if (kind === "change") {
+    const currency = quote.currency === "USD" ? "$" : `${quote.currency || ""} `;
+    return `CHG ${currency}${compactNumber(Math.abs(quote.change), 2)}`;
+  }
+  if (kind === "volume") return `VOL ${compactNumber(quote.volume, 1)}`;
+  if (kind === "range") return `L${compactNumber(quote.dayLow, 2)} H${compactNumber(quote.dayHigh, 2)}`;
+  if (kind === "session") return String(quote.session || quote.marketState || "CLOSED").toUpperCase();
+  return formatPercent(quote);
+}
+
+function displayItems() {
+  const kinds = metricKinds();
+  return settings.symbols.flatMap((symbol, symbolIndex) => {
+    const quote = quotes.get(symbol) || null;
+    return kinds.map((kind) => ({ symbol, symbolIndex, quote, kind, metric: metricText(kind, quote) }));
+  });
+}
+
+function resetAnimation() {
+  const items = displayItems();
+  animation = {
+    itemIndex: 0,
+    nextItemIndex: items.length > 1 ? 1 : 0,
+    holdRemainingMs: settings.holdSeconds * 1000,
+    transitionStep: 0,
+    transitionSteps: TRANSITION_STEPS[settings.transition] || 1,
+    inTransition: false,
+    tapeOffsetCells: 0,
+    graphReveal: settings.graphMode === "animated" ? 0 : 1,
+    pulseUntil: animation.pulseUntil || 0,
+  };
+  currentIndex = items[0]?.symbolIndex || 0;
+}
+
+function frameOptions() {
+  const directory = path.join(process.env.LOCALAPPDATA || app.getPath("userData"), "TickerPin");
   const metrics = readDeskBandMetrics(directory);
-  for (const theme of ["light", "dark"]) {
-    const svg = renderDeskBandSvg({
-      quote,
-      symbol,
-      price: quote ? formatPrice(quote) : "Loading…",
-      percent: quote ? formatPercent(quote) : "",
-      showTitle: settings.showTitle,
-      showExtendedHours: settings.showExtendedHours,
-      matrixFont: settings.matrixFont,
-      showPercentage: settings.showPercentage,
-      theme,
-      width: metrics.width,
-      height: metrics.height,
-    });
-    const image = await sharp(Buffer.from(svg)).png().toBuffer();
-    writeFrameFile(path.join(directory, `deskband-frame-${theme}.png`), image);
+  const items = displayItems();
+  const current = items[animation.itemIndex % Math.max(1, items.length)] || { symbol: currentSymbol(), quote: null, metric: "—" };
+  const next = items[animation.nextItemIndex % Math.max(1, items.length)] || current;
+  const progress = animation.inTransition
+    ? Math.min(1, animation.transitionStep / Math.max(1, animation.transitionSteps)) : 0;
+  const tickMs = MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
+  const pulse = settings.pulseOnUpdate && Date.now() < animation.pulseUntil
+    && Math.floor(Date.now() / Math.max(100, tickMs * 2)) % 2 === 0;
+  return {
+    directory,
+    theme: metrics.theme,
+    width: metrics.width,
+    height: metrics.height,
+    items,
+    current,
+    next,
+    progress,
+    pulse,
+    mode: settings.displayMode,
+    transition: settings.transition,
+    transitionScope: settings.transitionScope,
+    graphMode: settings.graphMode,
+    graphReveal: animation.graphReveal,
+    tapeOffsetCells: animation.tapeOffsetCells,
+    scrollDirection: settings.scrollDirection,
+    separator: settings.separator,
+    showTitle: settings.showTitle,
+    showExtendedHours: settings.showExtendedHours,
+    matrixFont: settings.matrixFont,
+    brightness: settings.brightness,
+  };
+}
+
+async function renderFrame(job) {
+  const svg = renderAnimatedDeskBandSvg(job);
+  const image = await sharp(Buffer.from(svg)).png().toBuffer();
+  writeFrameFile(path.join(job.directory, `deskband-frame-${job.theme}.png`), image);
+}
+
+async function pumpFrames() {
+  if (frameWorkerRunning) return;
+  frameWorkerRunning = true;
+  try {
+    while (pendingFrame) {
+      const job = pendingFrame;
+      pendingFrame = null;
+      await renderFrame(job);
+    }
+  } catch (error) {
+    console.error("Could not render the DeskBand frame:", error);
+  } finally {
+    frameWorkerRunning = false;
+    if (pendingFrame) void pumpFrames();
   }
 }
 
-function queueDeskBandFrames(directory, symbol, quote) {
-  frameRenderQueue = frameRenderQueue
-    .catch(() => undefined)
-    .then(() => writeDeskBandFrames(directory, symbol, quote))
-    .catch((error) => console.error("Could not render the DeskBand frame:", error));
+function queueDeskBandFrame() {
+  pendingFrame = frameOptions();
+  void pumpFrames();
 }
 
 function writeDeskBandState(symbol, quote, error = null) {
@@ -168,11 +276,11 @@ function writeDeskBandState(symbol, quote, error = null) {
     quote?.regularEnd || "",
     settings.showExtendedHours ? "1" : "0",
     series,
+    settings.pauseOnHover ? "1" : "0",
   ].map((value) => String(value).replace(/[\t\r\n]/g, " "));
   try {
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(stateFile, fields.join("\t"), "utf8");
-    queueDeskBandFrames(directory, symbol, quote);
   } catch (error) {
     console.error("Could not update the DeskBand state:", error);
     // A stale band value is preferable to interrupting quote updates.
@@ -183,6 +291,13 @@ function updateTray() {
   const symbol = currentSymbol();
   const quote = quotes.get(symbol);
   writeDeskBandState(symbol, quote, quoteErrors.get(symbol));
+  queueDeskBandFrame();
+  updateTrayMetadata();
+}
+
+function updateTrayMetadata() {
+  const symbol = currentSymbol();
+  const quote = quotes.get(symbol);
   if (!tray) return;
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
   tray.setImage(trayImage(symbol, direction));
@@ -238,8 +353,11 @@ async function refreshQuotes() {
   try {
     const results = await fetchQuotes(settings.symbols, { showExtendedHours: settings.showExtendedHours });
     let successful = 0;
+    let priceChanged = false;
     for (const result of results) {
       if (result.ok) {
+        const previous = quotes.get(result.quote.symbol);
+        if (previous && previous.price !== result.quote.price) priceChanged = true;
         quotes.set(result.quote.symbol, result.quote);
         successful += 1;
       } else {
@@ -247,6 +365,7 @@ async function refreshQuotes() {
       }
     }
     if (successful) lastUpdated = new Date().toISOString();
+    if (priceChanged) animation.pulseUntil = Date.now() + 900;
   } catch (error) {
     for (const symbol of settings.symbols) quoteErrors.set(symbol, error.message || String(error));
   } finally {
@@ -259,13 +378,57 @@ async function refreshQuotes() {
   return snapshot();
 }
 
+function advanceAnimation() {
+  const tickMs = MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
+  const items = displayItems();
+  if (!items.length) return;
+  let render = false;
+  if (settings.displayMode === "tape") {
+    animation.tapeOffsetCells += 1;
+    render = true;
+  } else if (animation.inTransition) {
+    animation.transitionStep += 1;
+    render = true;
+    if (animation.transitionStep >= animation.transitionSteps) {
+      animation.itemIndex = animation.nextItemIndex;
+      animation.nextItemIndex = (animation.itemIndex + 1) % items.length;
+      animation.inTransition = false;
+      animation.transitionStep = 0;
+      animation.holdRemainingMs = settings.holdSeconds * 1000;
+      animation.graphReveal = settings.graphMode === "animated" ? 0 : 1;
+      currentIndex = items[animation.itemIndex]?.symbolIndex || 0;
+      writeDeskBandState(currentSymbol(), quotes.get(currentSymbol()), quoteErrors.get(currentSymbol()));
+      if (tray) updateTrayMetadata();
+    }
+  } else {
+    animation.holdRemainingMs -= tickMs;
+    if (animation.holdRemainingMs <= 0) {
+      animation.inTransition = true;
+      animation.transitionStep = settings.transition === "instant" ? animation.transitionSteps : 1;
+      render = true;
+    }
+  }
+  if (settings.graphMode === "animated" && animation.graphReveal < 1) {
+    animation.graphReveal = Math.min(1, animation.graphReveal + 1 / 14);
+    render = true;
+  }
+  if (settings.pulseOnUpdate && Date.now() < animation.pulseUntil) render = true;
+  if (render) queueDeskBandFrame();
+}
+
+function scheduleAnimation() {
+  const tickMs = MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
+  animationTimer = setTimeout(() => {
+    advanceAnimation();
+    scheduleAnimation();
+  }, tickMs);
+}
+
 function startTimers() {
-  if (rotationTimer) clearInterval(rotationTimer);
+  if (animationTimer) clearTimeout(animationTimer);
   if (refreshTimer) clearInterval(refreshTimer);
-  rotationTimer = setInterval(() => {
-    currentIndex = (currentIndex + 1) % settings.symbols.length;
-    updateTray();
-  }, settings.rotationSeconds * 1000);
+  resetAnimation();
+  scheduleAnimation();
   refreshTimer = setInterval(() => void refreshQuotes(), settings.refreshMinutes * 60_000);
 }
 
@@ -324,13 +487,17 @@ function registerIpc() {
     hideToTray(mainWindow);
   });
   ipcMain.handle("settings:save", async (_event, input) => {
-    settings = normalizeSettings(input);
+    const previous = settings;
+    const next = normalizeSettings(input);
+    const refreshRequired = previous.showExtendedHours !== next.showExtendedHours
+      || previous.symbols.join("\0") !== next.symbols.join("\0");
+    settings = next;
     currentIndex = Math.min(currentIndex, settings.symbols.length - 1);
     persistSettings();
     applyLoginSetting();
     startTimers();
     updateTray();
-    await refreshQuotes();
+    if (refreshRequired) await refreshQuotes();
     return snapshot();
   });
 }

@@ -8,6 +8,9 @@ test("parses a Yahoo chart response and calculates daily change", () => {
       result: [{
         meta: {
           regularMarketPrice: 210,
+          regularMarketDayHigh: 212,
+          regularMarketDayLow: 198,
+          regularMarketVolume: 1234567,
           chartPreviousClose: 200,
           currency: "USD",
           shortName: "Apple Inc.",
@@ -20,6 +23,9 @@ test("parses a Yahoo chart response and calculates daily change", () => {
   assert.equal(quote.price, 210);
   assert.equal(quote.change, 10);
   assert.equal(quote.changePercent, 5);
+  assert.equal(quote.dayHigh, 212);
+  assert.equal(quote.dayLow, 198);
+  assert.equal(quote.volume, 1234567);
   assert.equal(quote.fetchedAt, "2026-11-20T12:00:00.000Z");
 });
 
@@ -40,12 +46,13 @@ test("builds an intraday series and filters extended-hours points when disabled"
         },
       },
       timestamp: [150, 250, 350, 450],
-      indicators: { quote: [{ close: [100, 101, 103, 104] }] },
+      indicators: { quote: [{ close: [100, 101, 103, 104], volume: [10, 20, 30, 40] }] },
     }] },
   };
   const extended = parseYahooQuote("TEST", payload, new Date(450_000), { showExtendedHours: true });
   assert.equal(extended.session, "POST");
   assert.equal(extended.price, 104);
+  assert.equal(extended.volume, 100);
   assert.deepEqual(extended.series.map((point) => point.time), [150, 250, 350, 450]);
 
   const regular = parseYahooQuote("TEST", payload, new Date(450_000), { showExtendedHours: false });

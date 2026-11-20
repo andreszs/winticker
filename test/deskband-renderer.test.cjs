@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fontFor, layoutTicker, matrixTriangle, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
+const { fontFor, layoutTicker, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -30,7 +30,7 @@ test("renders an exact-size transparent Matrix Sans Screen frame", () => {
   assert.match(svg, /<path d=/);
   assert.doesNotMatch(svg, /<polygon/);
   assert.match(svg, /#42d986/);
-  assert.doesNotMatch(svg, /<rect[^>]+width="335"[^>]+height="40"/);
+  assert.doesNotMatch(svg, /<rect[^>]+fill="#[0-9a-f]+"[^>]+width="335"[^>]+height="40"/i);
 });
 
 test("changes the physical matrix dots with the selected font", () => {
@@ -65,4 +65,36 @@ test("shows percentage by default and can switch to current price", () => {
   const percentage = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", percent: "+1.25%" });
   const price = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", percent: "+1.25%", showPercentage: false });
   assert.notEqual(percentage, price);
+});
+
+test("moves vertical transitions only by complete matrix rows", () => {
+  const svg = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "AAPL", metric: "1.25%" },
+    next: { quote: { ...quote, symbol: "MSFT", changePercent: -2 }, symbol: "MSFT", metric: "2.00%" },
+    transition: "vertical", progress: 0.5, width: 335, height: 40,
+  });
+  assert.match(svg, /translate\(0 -20\)/);
+  assert.match(svg, /translate\(0 20\)/);
+  assert.doesNotMatch(svg, /translate\([^)]*\.[0-9]/);
+});
+
+test("supports column wipe, cell dissolve and continuous tape without moving the background", () => {
+  const items = [
+    { quote, symbol: "AAPL", metric: "1.25%" },
+    { quote: { ...quote, symbol: "MSFT", changePercent: -2 }, symbol: "MSFT", metric: "$420.10" },
+  ];
+  const wipe = renderAnimatedDeskBandSvg({ current: items[0], next: items[1], transition: "wipe", progress: 0.5 });
+  const dissolve = renderAnimatedDeskBandSvg({ current: items[0], next: items[1], transition: "dissolve", progress: 0.5 });
+  const tape = renderAnimatedDeskBandSvg({ mode: "tape", items, tapeOffsetCells: 3, separator: "diamond" });
+  assert.match(wipe, /id="newWipe"/);
+  assert.match(dissolve, /id="newDots"/);
+  assert.match(tape, /clip-path="url\(#textClip\)"/);
+  for (const svg of [wipe, dissolve, tape]) assert.match(svg, /<rect x="1" y="1" width="1" height="1"/);
+});
+
+test("uses discrete brightness levels", () => {
+  const dim = renderAnimatedDeskBandSvg({ current: { quote, symbol: "AAPL", metric: "1.25%" }, brightness: "dim" });
+  const bright = renderAnimatedDeskBandSvg({ current: { quote, symbol: "AAPL", metric: "1.25%" }, brightness: "bright" });
+  assert.match(dim, /opacity="0.08"/);
+  assert.match(bright, /opacity="0.25"/);
 });

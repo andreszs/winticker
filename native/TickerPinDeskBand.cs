@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("TickerPin DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("2.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.2.0.0")]
 
 namespace TickerPin.Native
 {
@@ -166,6 +166,7 @@ namespace TickerPin.Native
         private string rawMetrics = String.Empty;
         private QuoteState quote = QuoteState.Loading();
         private bool lightTaskbar;
+        private bool hovered;
         private Bitmap renderedFrame;
         private DateTime renderedFrameWriteTime;
         private string renderedFramePath = String.Empty;
@@ -185,7 +186,7 @@ namespace TickerPin.Native
             metricsPath = Path.Combine(frameDirectory, "deskband-metrics.txt");
             toolTip = new ToolTip();
             refreshTimer = new Timer();
-            refreshTimer.Interval = 500;
+            refreshTimer.Interval = 50;
             refreshTimer.Tick += delegate { RefreshState(); };
             refreshTimer.Start();
             ReadTheme();
@@ -237,6 +238,19 @@ namespace TickerPin.Native
             if (e.Button == MouseButtons.Left) LaunchSettings();
         }
 
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            hovered = true;
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            hovered = false;
+            base.OnMouseLeave(e);
+            RefreshState();
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -265,7 +279,7 @@ namespace TickerPin.Native
                 }
                 ReadTheme();
                 PublishMetrics();
-                RefreshFrame();
+                if (!(hovered && quote.PauseOnHover)) RefreshFrame();
             }
             catch
             {
@@ -443,6 +457,7 @@ namespace TickerPin.Native
             internal string Percent;
             internal string Session;
             internal string Error;
+            internal bool PauseOnHover;
             internal string ToolTip { get { return String.IsNullOrWhiteSpace(Error) ? Symbol + " " + Price + " " + Percent + (String.IsNullOrWhiteSpace(Session) ? "" : " · " + Session) : Symbol + " — " + Error; } }
 
             internal static QuoteState Loading()
@@ -456,7 +471,8 @@ namespace TickerPin.Native
                 if (parts.Length < 7) return Loading();
                 return new QuoteState {
                     Symbol = parts[0], Price = parts[1], Percent = parts[2],
-                    Error = parts[6], Session = parts.Length > 8 ? parts[8] : parts[4]
+                    Error = parts[6], Session = parts.Length > 8 ? parts[8] : parts[4],
+                    PauseOnHover = parts.Length > 13 && parts[13] == "1"
                 };
             }
         }

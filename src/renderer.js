@@ -22,7 +22,18 @@ const elements = {
   showTitle: document.querySelector("#showTitle"),
   showExtendedHours: document.querySelector("#showExtendedHours"),
   matrixFont: document.querySelector("#matrixFont"),
-  showPercentage: document.querySelector("#showPercentage"),
+  displayMode: document.querySelector("#displayMode"),
+  transition: document.querySelector("#transition"),
+  motionSpeed: document.querySelector("#motionSpeed"),
+  holdSeconds: document.querySelector("#holdSeconds"),
+  scrollDirection: document.querySelector("#scrollDirection"),
+  transitionScope: document.querySelector("#transitionScope"),
+  graphMode: document.querySelector("#graphMode"),
+  metricSequence: document.querySelector("#metricSequence"),
+  separator: document.querySelector("#separator"),
+  pauseOnHover: document.querySelector("#pauseOnHover"),
+  pulseOnUpdate: document.querySelector("#pulseOnUpdate"),
+  brightness: document.querySelector("#brightness"),
   statusBadge: document.querySelector("#statusBadge"),
   lastUpdated: document.querySelector("#lastUpdated"),
   toast: document.querySelector("#toast"),
@@ -65,6 +76,16 @@ function setSettingsBusy(busy) {
   state.settingsSaving = busy;
   settingsControls.forEach((control) => { control.disabled = busy; });
   elements.settingsCloseButton.disabled = busy;
+  if (!busy) updateSettingsAvailability();
+}
+
+function updateSettingsAvailability() {
+  const tape = elements.displayMode.value === "tape";
+  elements.transition.disabled = tape;
+  elements.holdSeconds.disabled = tape;
+  elements.transitionScope.disabled = tape;
+  elements.scrollDirection.disabled = !tape;
+  elements.separator.disabled = !tape;
 }
 
 function openSettings() {
@@ -150,8 +171,21 @@ function renderSettings() {
   elements.showExtendedHours.classList.toggle("on", state.settings.showExtendedHours);
   elements.showExtendedHours.setAttribute("aria-checked", String(state.settings.showExtendedHours));
   elements.matrixFont.value = state.settings.matrixFont;
-  elements.showPercentage.classList.toggle("on", state.settings.showPercentage);
-  elements.showPercentage.setAttribute("aria-checked", String(state.settings.showPercentage));
+  elements.displayMode.value = state.settings.displayMode;
+  elements.transition.value = state.settings.transition;
+  elements.motionSpeed.value = state.settings.motionSpeed;
+  elements.holdSeconds.value = String(state.settings.holdSeconds);
+  elements.scrollDirection.value = state.settings.scrollDirection;
+  elements.transitionScope.value = state.settings.transitionScope;
+  elements.graphMode.value = state.settings.graphMode;
+  elements.metricSequence.value = state.settings.metricSequence;
+  elements.separator.value = state.settings.separator;
+  elements.pauseOnHover.classList.toggle("on", state.settings.pauseOnHover);
+  elements.pauseOnHover.setAttribute("aria-checked", String(state.settings.pauseOnHover));
+  elements.pulseOnUpdate.classList.toggle("on", state.settings.pulseOnUpdate);
+  elements.pulseOnUpdate.setAttribute("aria-checked", String(state.settings.pulseOnUpdate));
+  elements.brightness.value = state.settings.brightness;
+  updateSettingsAvailability();
   applyTheme(state.settings.theme);
 }
 
@@ -165,7 +199,19 @@ function settingsPayload(symbols) {
     showTitle: elements.showTitle.classList.contains("on"),
     showExtendedHours: elements.showExtendedHours.classList.contains("on"),
     matrixFont: elements.matrixFont.value,
-    showPercentage: elements.showPercentage.classList.contains("on"),
+    showPercentage: elements.metricSequence.value !== "price",
+    displayMode: elements.displayMode.value,
+    transition: elements.transition.value,
+    motionSpeed: elements.motionSpeed.value,
+    holdSeconds: Number(elements.holdSeconds.value),
+    scrollDirection: elements.scrollDirection.value,
+    transitionScope: elements.transitionScope.value,
+    graphMode: elements.graphMode.value,
+    metricSequence: elements.metricSequence.value,
+    separator: elements.separator.value,
+    pauseOnHover: elements.pauseOnHover.classList.contains("on"),
+    pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on"),
+    brightness: elements.brightness.value,
   };
 }
 
@@ -243,36 +289,39 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !elements.settingsModal.hidden) closeSettings();
 });
 
-elements.refreshMinutes.addEventListener("change", saveModalSettings);
+[
+  elements.refreshMinutes,
+  elements.transition,
+  elements.motionSpeed,
+  elements.holdSeconds,
+  elements.scrollDirection,
+  elements.transitionScope,
+  elements.graphMode,
+  elements.metricSequence,
+  elements.separator,
+  elements.matrixFont,
+  elements.brightness,
+].forEach((control) => control.addEventListener("change", saveModalSettings));
+elements.displayMode.addEventListener("change", () => {
+  updateSettingsAvailability();
+  void saveModalSettings();
+});
 elements.theme.addEventListener("change", () => {
   applyTheme(elements.theme.value);
   void saveModalSettings();
 });
-elements.launchAtLogin.addEventListener("click", () => {
-  const enabled = !elements.launchAtLogin.classList.contains("on");
-  elements.launchAtLogin.classList.toggle("on", enabled);
-  elements.launchAtLogin.setAttribute("aria-checked", String(enabled));
-  void saveModalSettings();
-});
-elements.showTitle.addEventListener("click", () => {
-  const enabled = !elements.showTitle.classList.contains("on");
-  elements.showTitle.classList.toggle("on", enabled);
-  elements.showTitle.setAttribute("aria-checked", String(enabled));
-  void saveModalSettings();
-});
-elements.showExtendedHours.addEventListener("click", () => {
-  const enabled = !elements.showExtendedHours.classList.contains("on");
-  elements.showExtendedHours.classList.toggle("on", enabled);
-  elements.showExtendedHours.setAttribute("aria-checked", String(enabled));
-  void saveModalSettings();
-});
-elements.matrixFont.addEventListener("change", saveModalSettings);
-elements.showPercentage.addEventListener("click", () => {
-  const enabled = !elements.showPercentage.classList.contains("on");
-  elements.showPercentage.classList.toggle("on", enabled);
-  elements.showPercentage.setAttribute("aria-checked", String(enabled));
-  void saveModalSettings();
-});
+
+function bindSavedToggle(control) {
+  control.addEventListener("click", () => {
+    const enabled = !control.classList.contains("on");
+    control.classList.toggle("on", enabled);
+    control.setAttribute("aria-checked", String(enabled));
+    void saveModalSettings();
+  });
+}
+
+[elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.pauseOnHover, elements.pulseOnUpdate]
+  .forEach(bindSavedToggle);
 
 elements.refreshButton.addEventListener("click", async () => {
   state.refreshing = true;

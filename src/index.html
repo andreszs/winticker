@@ -66,8 +66,9 @@
         </div>
 
         <div class="settings-list">
+          <div class="settings-section">MARKET DATA</div>
           <div class="setting-row">
-            <div class="setting-copy"><strong>Refresh quotes</strong><span>One stock rotates every 5 seconds. Prices may be delayed.</span></div>
+            <div class="setting-copy"><strong>Refresh quotes</strong><span>Market-data interval; display motion is configured below.</span></div>
             <select id="refreshMinutes" aria-label="Quote refresh interval">
               <option value="1">Every minute</option>
               <option value="5">Every 5 minutes</option>
@@ -79,12 +80,81 @@
             <div class="setting-copy"><strong>Launch with Windows</strong><span>Start quietly and keep quotes available in the tray.</span></div>
             <button class="toggle" id="launchAtLogin" type="button" role="switch" aria-label="Launch with Windows" aria-checked="false"><span></span></button>
           </div>
+
+          <div class="settings-section">MOTION</div>
           <div class="setting-row">
-            <div class="setting-copy"><strong>Appearance</strong><span>Match Windows or choose a fixed theme.</span></div>
-            <select id="theme" aria-label="Appearance">
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
+            <div class="setting-copy"><strong>Display mode</strong><span>Rotate cards or run every quote as a continuous tape.</span></div>
+            <select id="displayMode" aria-label="Display mode">
+              <option value="rotate">Rotate</option>
+              <option value="tape">Continuous tape</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Transition</strong><span>Every effect advances only by complete matrix cells.</span></div>
+            <select id="transition" aria-label="Transition">
+              <option value="instant">Instant</option>
+              <option value="vertical">Vertical push</option>
+              <option value="wipe">Column wipe</option>
+              <option value="dissolve">Dot dissolve</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Motion speed</strong><span>Controls the interval between physical matrix steps.</span></div>
+            <select id="motionSpeed" aria-label="Motion speed">
+              <option value="slow">Slow · 160 ms</option>
+              <option value="classic">Classic · 100 ms</option>
+              <option value="fast">Fast · 60 ms</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Hold time</strong><span>How long a card remains still before the next transition.</span></div>
+            <select id="holdSeconds" aria-label="Hold time">
+              <option value="2">2 seconds</option>
+              <option value="5">5 seconds</option>
+              <option value="8">8 seconds</option>
+              <option value="15">15 seconds</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Scroll direction</strong><span>Direction used by the continuous market tape.</span></div>
+            <select id="scrollDirection" aria-label="Scroll direction">
+              <option value="left">Left</option>
+              <option value="right">Right</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Transition scope</strong><span>Move the entire display or keep the graph docked.</span></div>
+            <select id="transitionScope" aria-label="Transition scope">
+              <option value="quote">Quote only</option>
+              <option value="all">Entire display</option>
+            </select>
+          </div>
+
+          <div class="settings-section">CONTENT</div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Mini graph</strong><span>Keep it fixed, draw it progressively or hide it.</span></div>
+            <select id="graphMode" aria-label="Mini graph">
+              <option value="fixed">Fixed</option>
+              <option value="animated">Animated draw</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Metric sequence</strong><span>Cycle through price, change, volume, range and session.</span></div>
+            <select id="metricSequence" aria-label="Metric sequence">
+              <option value="percent">Percentage</option>
+              <option value="price">Price</option>
+              <option value="percent-price">Percentage + price</option>
+              <option value="market-details">Full market cycle</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Tape separator</strong><span>Matrix marker placed between continuous quotes.</span></div>
+            <select id="separator" aria-label="Tape separator">
+              <option value="diamond">Diamond</option>
+              <option value="dots">Three dots</option>
+              <option value="bar">Vertical bar</option>
+              <option value="blank">Blank gap</option>
             </select>
           </div>
           <div class="setting-row">
@@ -95,16 +165,38 @@
             </select>
           </div>
           <div class="setting-row">
-            <div class="setting-copy"><strong>Show percentage change</strong><span>Show daily percentage instead of the current price.</span></div>
-            <button class="toggle" id="showPercentage" type="button" role="switch" aria-label="Show percentage change" aria-checked="true"><span></span></button>
-          </div>
-          <div class="setting-row">
             <div class="setting-copy"><strong>Show TP prefix</strong><span>Add a compact product prefix to the single-line ticker.</span></div>
             <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show TP prefix" aria-checked="false"><span></span></button>
           </div>
           <div class="setting-row">
             <div class="setting-copy"><strong>Show extended hours</strong><span>Include premarket and after-hours activity in the mini chart.</span></div>
             <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-label="Show extended hours" aria-checked="true"><span></span></button>
+          </div>
+
+          <div class="settings-section">BEHAVIOR</div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Pause on hover</strong><span>Freeze the active matrix frame while the pointer is over it.</span></div>
+            <button class="toggle" id="pauseOnHover" type="button" role="switch" aria-label="Pause on hover" aria-checked="true"><span></span></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Pulse on price update</strong><span>Flash changed values once when fresh market data arrives.</span></div>
+            <button class="toggle" id="pulseOnUpdate" type="button" role="switch" aria-label="Pulse on price update" aria-checked="true"><span></span></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Matrix brightness</strong><span>Choose discrete LED intensity without moving the dot grid.</span></div>
+            <select id="brightness" aria-label="Matrix brightness">
+              <option value="dim">Dim</option>
+              <option value="standard">Standard</option>
+              <option value="bright">Bright</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Appearance</strong><span>Match Windows or choose a fixed theme.</span></div>
+            <select id="theme" aria-label="Appearance">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
           </div>
         </div>
       </section>

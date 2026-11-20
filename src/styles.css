@@ -121,8 +121,11 @@ h1 { margin: 0 0 6px; font-size: 22px; line-height: 1.2; letter-spacing: -.45px;
 .settings-modal .eyebrow { font-size: 10px; }
 .settings-header { flex: 0 0 auto; margin-bottom: 14px; }
 .settings-list { min-height: 0; overflow-y: auto; padding-right: 5px; scrollbar-gutter: stable; }
+.settings-section { margin: 17px 2px 7px; color: var(--accent); font-size: 9px; font-weight: 750; letter-spacing: 1.35px; }
+.settings-section:first-child { margin-top: 0; }
 .setting-row { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .setting-row + .setting-row { margin-top: 10px; }
+.settings-section + .setting-row { margin-top: 0; }
 .setting-copy strong, .setting-copy span { display: block; }
 .setting-copy { min-width: 0; }
 .setting-copy strong, .setting-copy span { font-size: 12px; line-height: 1.35; }
