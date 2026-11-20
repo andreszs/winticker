@@ -20,9 +20,11 @@ const {
   settleTransitionPreview,
 } = require("../lib/transition-preview.cjs");
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
+const { buildLoginItemSettings, shouldStartHidden } = require("../lib/startup.cjs");
 
 app.setName("WinTicker");
 if (process.platform === "win32") app.setAppUserModelId("net.argim.winticker");
+const startHidden = shouldStartHidden(process.argv);
 
 const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) app.quit();
@@ -503,7 +505,7 @@ function showWindow() {
   showFromTray(mainWindow);
 }
 
-function createWindow() {
+function createWindow(showOnReady = true) {
   const dark = settings.theme === "dark" || (settings.theme === "system" && nativeTheme.shouldUseDarkColors);
   mainWindow = new BrowserWindow({
     width: 820,
@@ -511,6 +513,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 620,
     show: false,
+    skipTaskbar: !showOnReady,
     title: "WinTicker",
     backgroundColor: dark ? "#080d19" : "#f4f7fb",
     icon: nativeImage.createFromDataURL(appIconDataUrl()),
@@ -523,7 +526,9 @@ function createWindow() {
   });
   mainWindow.removeMenu();
   mainWindow.loadFile(path.join(__dirname, "..", "src", "index.html"));
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.once("ready-to-show", () => {
+    if (showOnReady) mainWindow.show();
+  });
   mainWindow.on("close", (event) => {
     if (!quitting) {
       event.preventDefault();
@@ -539,11 +544,12 @@ function createWindow() {
 
 function applyLoginSetting() {
   if (process.platform !== "win32") return;
-  app.setLoginItemSettings({
-    openAtLogin: settings.launchAtLogin,
-    path: process.execPath,
-    args: app.isPackaged ? [] : [path.resolve(__dirname, "..")],
-  });
+  app.setLoginItemSettings(buildLoginItemSettings({
+    launchAtLogin: settings.launchAtLogin,
+    executablePath: process.execPath,
+    projectPath: path.resolve(__dirname, ".."),
+    isPackaged: app.isPackaged,
+  }));
 }
 
 function registerIpc() {
@@ -587,7 +593,9 @@ function registerIpc() {
   });
 }
 
-app.on("second-instance", showWindow);
+app.on("second-instance", (_event, commandLine) => {
+  if (!shouldStartHidden(commandLine)) showWindow();
+});
 app.on("before-quit", () => { quitting = true; });
 app.on("window-all-closed", () => {
   // WinTicker keeps running in the Windows taskbar and notification area.
@@ -598,7 +606,7 @@ app.whenReady().then(() => {
   registerIpc();
   applyLoginSetting();
   writeDeskBandState(currentSymbol(), null, "Loading quote…");
-  createWindow();
+  createWindow(!startHidden);
   startTimers();
   void refreshQuotes();
 });

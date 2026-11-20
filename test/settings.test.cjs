@@ -34,6 +34,11 @@ test("keeps the optional band title disabled by default", () => {
   assert.equal(normalizeSettings({ showTitle: true }).showTitle, true);
 });
 
+test("launches with Windows by default and allows opting out", () => {
+  assert.equal(normalizeSettings({}).launchAtLogin, true);
+  assert.equal(normalizeSettings({ launchAtLogin: false }).launchAtLogin, false);
+});
+
 test("includes extended hours by default and allows disabling them", () => {
   assert.equal(normalizeSettings({}).showExtendedHours, true);
   assert.equal(normalizeSettings({ showExtendedHours: false }).showExtendedHours, false);
