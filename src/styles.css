@@ -63,9 +63,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .topbar { height: 64px; flex: 0 0 64px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line-strong); background: var(--topbar); }
 .brand, .top-actions, .intro, .footer-actions, .provider { display: flex; align-items: center; }
 .brand { gap: 11px; }
-.brand-mark { position: relative; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(135deg, #526fdf, #7891f6); color: white; box-shadow: 0 6px 18px rgba(82,111,223,.20); }
-.brand-mark svg { width: 24px; height: 24px; stroke: white; stroke-width: 2.3; }
-.brand-mark svg path:last-child { stroke: #b9ffe8; }
+.brand-mark { width: 36px; height: 36px; flex: 0 0 36px; }
+.brand-mark img { display: block; width: 36px; height: 36px; image-rendering: pixelated; }
 .brand strong, .brand span { display: block; }
 .brand strong { font-size: 15px; line-height: 1.2; letter-spacing: -.2px; }
 .brand > div > span { margin-top: 2px; color: var(--muted); font-size: 10px; }

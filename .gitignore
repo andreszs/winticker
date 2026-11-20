@@ -1,7 +1,17 @@
 node_modules/
 npm-debug.log*
+*.log
+*.tmp
+*.bak
 release/
 dist/
 native/bin/
+coverage/
+.idea/
+.vscode/
+.vs/
+*.user
+*.suo
+docs/*.png
 .DS_Store
 Thumbs.db

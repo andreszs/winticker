@@ -21,6 +21,9 @@ const {
 } = require("../lib/transition-preview.cjs");
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
 const { buildLoginItemSettings, shouldStartHidden } = require("../lib/startup.cjs");
+const { appIconDataUrl } = require("../lib/app-icon.cjs");
+
+const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
 
 app.setName("WinTicker");
 if (process.platform === "win32") app.setAppUserModelId("net.argim.winticker");
@@ -88,17 +91,6 @@ function persistSettings() {
   fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`, "utf8");
 }
 
-function appIconDataUrl() {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#526fdf"/><stop offset="1" stop-color="#7891f6"/></linearGradient></defs>
-    <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#g)"/>
-    <path d="M31 92V39M31 92h67" fill="none" stroke="rgba(255,255,255,.42)" stroke-width="6" stroke-linecap="round"/>
-    <path d="M38 82 53 67l13 8 25-31" fill="none" stroke="white" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="m77 44 16-3-1 16" fill="none" stroke="#4ee3b2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`;
-  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
-}
-
 function trayImage(symbol, direction = "neutral") {
   const label = String(symbol || "WT").replace(/[^A-Z0-9]/g, "").slice(0, 3) || "WT";
   const fill = direction === "up" ? "#12946f" : direction === "down" ? "#d94762" : "#526fdf";
@@ -112,6 +104,11 @@ function trayImage(symbol, direction = "neutral") {
   const image = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
   image.setTemplateImage(false);
   return image;
+}
+
+function windowIcon() {
+  if (process.platform === "win32" && fs.existsSync(generatedWindowsIconPath)) return generatedWindowsIconPath;
+  return nativeImage.createFromDataURL(appIconDataUrl());
 }
 
 function formatPrice(quote) {
@@ -516,7 +513,7 @@ function createWindow(showOnReady = true) {
     skipTaskbar: !showOnReady,
     title: "WinTicker",
     backgroundColor: dark ? "#080d19" : "#f4f7fb",
-    icon: nativeImage.createFromDataURL(appIconDataUrl()),
+    icon: windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
