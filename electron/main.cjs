@@ -14,6 +14,11 @@ const {
 const { fetchQuotes } = require("../lib/quote-service.cjs");
 const { renderAnimatedDeskBandSvg } = require("../lib/deskband-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
+const {
+  consumeTransitionPreviewTick,
+  requestTransitionPreview,
+  settleTransitionPreview,
+} = require("../lib/transition-preview.cjs");
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
 
 if (process.platform === "win32") app.setAppUserModelId("net.argim.tickerpin");
@@ -44,6 +49,11 @@ let animation = {
   tapeOffsetCells: 0,
   graphReveal: 1,
   pulseUntil: 0,
+  activeTransition: "vertical",
+  activeTransitionScope: "quote",
+  previewPending: false,
+  previewTransition: null,
+  previewDelayMs: 0,
 };
 
 const MOTION_INTERVALS = Object.freeze({ slow: 160, classic: 100, fast: 60 });
@@ -187,6 +197,11 @@ function resetAnimation() {
     tapeOffsetCells: 0,
     graphReveal: settings.graphMode === "animated" ? 0 : 1,
     pulseUntil: animation.pulseUntil || 0,
+    activeTransition: settings.transition,
+    activeTransitionScope: settings.transitionScope,
+    previewPending: false,
+    previewTransition: null,
+    previewDelayMs: 0,
   };
   currentIndex = items[0]?.symbolIndex || 0;
 }
@@ -213,8 +228,8 @@ function frameOptions() {
     progress,
     pulse,
     mode: settings.displayMode,
-    transition: settings.transition,
-    transitionScope: settings.transitionScope,
+    transition: animation.activeTransition,
+    transitionScope: animation.activeTransitionScope,
     graphMode: settings.graphMode,
     graphReveal: animation.graphReveal,
     tapeOffsetCells: animation.tapeOffsetCells,
@@ -396,15 +411,21 @@ function advanceAnimation() {
       animation.transitionStep = 0;
       animation.holdRemainingMs = settings.holdSeconds * 1000;
       animation.graphReveal = settings.graphMode === "animated" ? 0 : 1;
+      settleTransitionPreview(animation);
       currentIndex = items[animation.itemIndex]?.symbolIndex || 0;
       writeDeskBandState(currentSymbol(), quotes.get(currentSymbol()), quoteErrors.get(currentSymbol()));
       if (tray) updateTrayMetadata();
     }
+  } else if (animation.previewPending) {
+    const requestedTransition = consumeTransitionPreviewTick(animation, tickMs);
+    if (requestedTransition) {
+      beginTransition(requestedTransition);
+      render = true;
+    }
   } else {
     animation.holdRemainingMs -= tickMs;
     if (animation.holdRemainingMs <= 0) {
-      animation.inTransition = true;
-      animation.transitionStep = settings.transition === "instant" ? animation.transitionSteps : 1;
+      beginTransition(settings.transition);
       render = true;
     }
   }
@@ -414,6 +435,14 @@ function advanceAnimation() {
   }
   if (settings.pulseOnUpdate && Date.now() < animation.pulseUntil) render = true;
   if (render) queueDeskBandFrame();
+}
+
+function beginTransition(transition) {
+  animation.activeTransition = transition;
+  animation.activeTransitionScope = settings.transitionScope;
+  animation.transitionSteps = TRANSITION_STEPS[transition] || 1;
+  animation.inTransition = true;
+  animation.transitionStep = transition === "instant" ? animation.transitionSteps : 1;
 }
 
 function scheduleAnimation() {
@@ -429,6 +458,11 @@ function startTimers() {
   if (refreshTimer) clearInterval(refreshTimer);
   resetAnimation();
   scheduleAnimation();
+  refreshTimer = setInterval(() => void refreshQuotes(), settings.refreshMinutes * 60_000);
+}
+
+function restartRefreshTimer() {
+  if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = setInterval(() => void refreshQuotes(), settings.refreshMinutes * 60_000);
 }
 
@@ -489,13 +523,32 @@ function registerIpc() {
   ipcMain.handle("settings:save", async (_event, input) => {
     const previous = settings;
     const next = normalizeSettings(input);
+    const symbolsChanged = previous.symbols.join("\0") !== next.symbols.join("\0");
     const refreshRequired = previous.showExtendedHours !== next.showExtendedHours
-      || previous.symbols.join("\0") !== next.symbols.join("\0");
+      || symbolsChanged;
+    const resetRequired = symbolsChanged
+      || previous.displayMode !== next.displayMode
+      || previous.metricSequence !== next.metricSequence;
+    const transitionChanged = previous.transition !== next.transition;
+    const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
+    const holdChanged = previous.holdSeconds !== next.holdSeconds;
+    const graphModeChanged = previous.graphMode !== next.graphMode;
     settings = next;
     currentIndex = Math.min(currentIndex, settings.symbols.length - 1);
     persistSettings();
     applyLoginSetting();
-    startTimers();
+    if (resetRequired) {
+      startTimers();
+    } else {
+      if (refreshIntervalChanged) restartRefreshTimer();
+      if (holdChanged && !animation.inTransition && !animation.previewPending) {
+        animation.holdRemainingMs = settings.holdSeconds * 1000;
+      }
+      if (graphModeChanged && settings.graphMode === "animated") animation.graphReveal = 0;
+      if (transitionChanged && settings.displayMode === "rotate") {
+        requestTransitionPreview(animation, settings.transition);
+      }
+    }
     updateTray();
     if (refreshRequired) await refreshQuotes();
     return snapshot();
