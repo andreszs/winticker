@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { arrow, fontFor, layoutTicker, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
+const { fontFor, layoutTicker, matrixTriangle, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -28,7 +28,7 @@ test("renders an exact-size transparent Matrix Sans Screen frame", () => {
   assert.match(svg, /width="335" height="40"/);
   assert.match(svg, /shape-rendering="geometricPrecision"/);
   assert.match(svg, /<path d=/);
-  assert.match(svg, /<polygon/);
+  assert.doesNotMatch(svg, /<polygon/);
   assert.match(svg, /#42d986/);
   assert.doesNotMatch(svg, /<rect[^>]+width="335"[^>]+height="40"/);
 });
@@ -49,10 +49,16 @@ test("fits the Bloomberg-style one-line ticker into the native surface", () => {
   assert.ok(layout.total <= 335);
 });
 
-test("draws distinct up, down and unchanged arrows", () => {
-  assert.match(arrow("up", 0, 10, 10, "#0f0"), /points="0,15 5,5 10,15"/);
-  assert.match(arrow("down", 0, 10, 10, "#f00"), /points="0,5 5,15 10,5"/);
-  assert.match(arrow("neutral", 0, 10, 10, "#aaa"), /points="0,5 6,10 0,15"/);
+test("draws classic filled triangles from physical matrix dots", () => {
+  const layout = { pitch: 4, activeDot: 3 };
+  const up = matrixTriangle("up", 1, 20, layout, "#0f0", "screen");
+  const down = matrixTriangle("down", 1, 20, layout, "#f00", "screen");
+  const neutral = matrixTriangle("neutral", 1, 20, layout, "#aaa", "print");
+  assert.equal((up.match(/<rect/g) || []).length, 9);
+  assert.equal((down.match(/<rect/g) || []).length, 9);
+  assert.equal((neutral.match(/<circle/g) || []).length, 9);
+  assert.notEqual(up, down);
+  assert.doesNotMatch(`${up}${down}${neutral}`, /<polygon|<path/);
 });
 
 test("shows percentage by default and can switch to current price", () => {
