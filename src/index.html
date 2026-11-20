@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;" />
-    <title>TickerPin Settings</title>
+    <title>TickerPin</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -24,6 +24,9 @@
           <button class="icon-button" id="refreshButton" type="button" title="Refresh quotes" aria-label="Refresh quotes">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"/></svg>
           </button>
+          <button class="icon-button" id="settingsButton" type="button" title="Settings" aria-label="Settings" aria-controls="settingsModal" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.43 12.98c.04-.32.07-.65.07-.98s-.03-.66-.08-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.3 7.3 0 0 0-1.69-.98L14.5 2.42A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.49.49 0 0 0-.61.22l-2 3.46a.49.49 0 0 0 .12.64l2.11 1.65c-.04.32-.08.66-.08.98s.03.66.08.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65A.49.49 0 0 0 10 22h4a.49.49 0 0 0 .49-.42l.38-2.65c.61-.25 1.17-.58 1.69-.98l2.49 1a.49.49 0 0 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64l-2.11-1.65ZM12 15.5A3.5 3.5 0 1 1 12 8a3.5 3.5 0 0 1 0 7.5Z"/></svg>
+          </button>
         </div>
       </header>
 
@@ -41,91 +44,6 @@
         </section>
 
         <section class="watchlist" id="watchlist" aria-label="Tracked stocks"></section>
-
-        <section class="settings-card">
-          <div class="setting-row">
-            <div class="setting-icon mint" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M4 17l5-5 3 3 7-8"/><path d="M14 7h5v5"/></svg>
-            </div>
-            <div class="setting-copy">
-              <strong>Refresh quotes</strong>
-              <span>One stock rotates in the tray every 5 seconds. Prices may be delayed.</span>
-            </div>
-            <select id="refreshMinutes" aria-label="Quote refresh interval">
-              <option value="1">Every minute</option>
-              <option value="5">Every 5 minutes</option>
-              <option value="15">Every 15 minutes</option>
-              <option value="30">Every 30 minutes</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-icon amber" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 3v4M6.3 5.3l2.8 2.8M3 12h4M5.3 17.7l2.8-2.8M12 17v4M17.7 17.7l-2.8-2.8M17 12h4M17.7 6.3l-2.8 2.8"/><circle cx="12" cy="12" r="3"/></svg>
-            </div>
-            <div class="setting-copy">
-              <strong>Launch with Windows</strong>
-              <span>Start quietly and keep quotes available in the tray.</span>
-            </div>
-            <button class="toggle" id="launchAtLogin" type="button" role="switch" aria-checked="false"><span></span></button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-icon violet" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M20 15.3A8 8 0 1 1 8.7 4a6.5 6.5 0 0 0 11.3 11.3z"/></svg>
-            </div>
-            <div class="setting-copy">
-              <strong>Appearance</strong>
-              <span>Match Windows or choose a fixed theme.</span>
-            </div>
-            <select id="theme" aria-label="Appearance">
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-icon mint" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="18" cy="7" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/><circle cx="6" cy="17" r="1"/><circle cx="12" cy="17" r="1"/><circle cx="18" cy="17" r="1"/></svg>
-            </div>
-            <div class="setting-copy">
-              <strong>Matrix font</strong>
-              <span>Choose square LED dots or circular printed dots.</span>
-            </div>
-            <select id="matrixFont" aria-label="Matrix font">
-              <option value="screen">Matrix Sans Screen</option>
-              <option value="print">Matrix Sans Print</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-icon amber" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 8h.01M17 16h.01"/><circle cx="7" cy="8" r="2"/><circle cx="17" cy="16" r="2"/></svg>
-            </div>
-            <div class="setting-copy">
-              <strong>Show percentage change</strong>
-              <span>Show daily percentage instead of the current price.</span>
-            </div>
-            <button class="toggle" id="showPercentage" type="button" role="switch" aria-checked="true"><span></span></button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v12M8 18h8"/></svg>
-            </div>
-            <div class="setting-copy">
-              <strong>Show TP prefix</strong>
-              <span>Add a compact product prefix to the single-line ticker.</span>
-            </div>
-            <button class="toggle" id="showTitle" type="button" role="switch" aria-checked="false"><span></span></button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-icon mint" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M3 12h3l2-5 4 10 3-7 2 2h4"/><path d="M4 20h16"/></svg>
-            </div>
-            <div class="setting-copy">
-              <strong>Show extended hours</strong>
-              <span>Include premarket and after-hours activity in the mini chart.</span>
-            </div>
-            <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-checked="true"><span></span></button>
-          </div>
-        </section>
       </main>
 
       <footer>
@@ -136,6 +54,60 @@
           <button class="button primary" id="saveButton" type="button">Save changes</button>
         </div>
       </footer>
+    </div>
+
+    <div class="modal-backdrop" id="settingsModal" role="presentation" hidden>
+      <section class="modal settings-modal" aria-labelledby="settingsTitle" aria-modal="true" role="dialog">
+        <div class="modal-header settings-header">
+          <div><span class="eyebrow">APPLICATION</span><h2 id="settingsTitle">Settings</h2></div>
+          <button class="icon-button" id="settingsCloseButton" type="button" aria-label="Close settings" title="Close settings">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71 12 12l-6.3-6.29-1.4 1.41L10.59 13 4.3 19.29l1.4 1.41 6.3-6.29 6.3 6.29 1.4-1.41L13.41 13l6.29-6.29-1.4-1.41Z"/></svg>
+          </button>
+        </div>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Refresh quotes</strong><span>One stock rotates every 5 seconds. Prices may be delayed.</span></div>
+            <select id="refreshMinutes" aria-label="Quote refresh interval">
+              <option value="1">Every minute</option>
+              <option value="5">Every 5 minutes</option>
+              <option value="15">Every 15 minutes</option>
+              <option value="30">Every 30 minutes</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Launch with Windows</strong><span>Start quietly and keep quotes available in the tray.</span></div>
+            <button class="toggle" id="launchAtLogin" type="button" role="switch" aria-label="Launch with Windows" aria-checked="false"><span></span></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Appearance</strong><span>Match Windows or choose a fixed theme.</span></div>
+            <select id="theme" aria-label="Appearance">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Matrix font</strong><span>Choose square screen dots or circular printed dots.</span></div>
+            <select id="matrixFont" aria-label="Matrix font">
+              <option value="screen">Matrix Sans Screen</option>
+              <option value="print">Matrix Sans Print</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Show percentage change</strong><span>Show daily percentage instead of the current price.</span></div>
+            <button class="toggle" id="showPercentage" type="button" role="switch" aria-label="Show percentage change" aria-checked="true"><span></span></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Show TP prefix</strong><span>Add a compact product prefix to the single-line ticker.</span></div>
+            <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show TP prefix" aria-checked="false"><span></span></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Show extended hours</strong><span>Include premarket and after-hours activity in the mini chart.</span></div>
+            <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-label="Show extended hours" aria-checked="true"><span></span></button>
+          </div>
+        </div>
+      </section>
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

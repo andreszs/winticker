@@ -282,7 +282,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 620,
     show: false,
-    title: "TickerPin Settings",
+    title: "TickerPin",
     backgroundColor: dark ? "#080d19" : "#f4f7fb",
     icon: nativeImage.createFromDataURL(appIconDataUrl()),
     webPreferences: {

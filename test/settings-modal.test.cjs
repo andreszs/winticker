@@ -1,0 +1,29 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const root = path.join(__dirname, "..");
+const html = fs.readFileSync(path.join(root, "src", "index.html"), "utf8");
+const css = fs.readFileSync(path.join(root, "src", "styles.css"), "utf8");
+const renderer = fs.readFileSync(path.join(root, "src", "renderer.js"), "utf8");
+
+test("opens settings from an ADB Device Suite-style gear button", () => {
+  assert.match(html, /id="settingsButton"[^>]+aria-controls="settingsModal"/);
+  assert.match(html, /class="modal-backdrop" id="settingsModal"[^>]+hidden/);
+  assert.match(html, /class="modal settings-modal"[^>]+role="dialog"/);
+  assert.match(html, /<span class="eyebrow">APPLICATION<\/span><h2 id="settingsTitle">Settings<\/h2>/);
+});
+
+test("matches the reference modal geometry and backdrop treatment", () => {
+  assert.match(css, /\.modal-backdrop \{[^}]+backdrop-filter: blur\(7px\)/s);
+  assert.match(css, /\.modal \{[^}]+border-radius: 17px/s);
+  assert.match(css, /\.settings-modal \{[^}]+width: min\(540px, 100%\)/s);
+  assert.match(css, /\.setting-row \{[^}]+min-height: 66px/s);
+});
+
+test("saves modal settings immediately without committing an edited watchlist", () => {
+  assert.match(renderer, /saveSettings\(settingsPayload\(\[\.\.\.state\.settings\.symbols\]\)\)/);
+  assert.match(renderer, /elements\.settingsButton\.addEventListener\("click", openSettings\)/);
+  assert.match(renderer, /event\.key === "Escape"/);
+});

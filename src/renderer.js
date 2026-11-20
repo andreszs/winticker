@@ -4,12 +4,16 @@ const state = {
   lastUpdated: null,
   refreshing: false,
   dirty: false,
+  settingsSaving: false,
 };
 
 const elements = {
   watchlist: document.querySelector("#watchlist"),
   addSymbolButton: document.querySelector("#addSymbolButton"),
   refreshButton: document.querySelector("#refreshButton"),
+  settingsButton: document.querySelector("#settingsButton"),
+  settingsModal: document.querySelector("#settingsModal"),
+  settingsCloseButton: document.querySelector("#settingsCloseButton"),
   saveButton: document.querySelector("#saveButton"),
   closeButton: document.querySelector("#closeButton"),
   refreshMinutes: document.querySelector("#refreshMinutes"),
@@ -25,6 +29,8 @@ const elements = {
 };
 
 let toastTimer = null;
+
+const settingsControls = [...elements.settingsModal.querySelectorAll("select, .toggle")];
 
 function showToast(message, type = "success") {
   clearTimeout(toastTimer);
@@ -53,6 +59,27 @@ function setDirty(dirty = true) {
   state.dirty = dirty;
   elements.saveButton.textContent = dirty ? "Save changes" : "Saved";
   elements.saveButton.disabled = !dirty;
+}
+
+function setSettingsBusy(busy) {
+  state.settingsSaving = busy;
+  settingsControls.forEach((control) => { control.disabled = busy; });
+  elements.settingsCloseButton.disabled = busy;
+}
+
+function openSettings() {
+  if (!state.settings) return;
+  renderSettings();
+  elements.settingsModal.hidden = false;
+  elements.settingsButton.setAttribute("aria-expanded", "true");
+  elements.settingsCloseButton.focus();
+}
+
+function closeSettings() {
+  if (state.settingsSaving) return;
+  elements.settingsModal.hidden = true;
+  elements.settingsButton.setAttribute("aria-expanded", "false");
+  elements.settingsButton.focus();
 }
 
 function currentSymbols() {
@@ -128,6 +155,34 @@ function renderSettings() {
   applyTheme(state.settings.theme);
 }
 
+function settingsPayload(symbols) {
+  return {
+    symbols,
+    rotationSeconds: 5,
+    refreshMinutes: Number(elements.refreshMinutes.value),
+    launchAtLogin: elements.launchAtLogin.classList.contains("on"),
+    theme: elements.theme.value,
+    showTitle: elements.showTitle.classList.contains("on"),
+    showExtendedHours: elements.showExtendedHours.classList.contains("on"),
+    matrixFont: elements.matrixFont.value,
+    showPercentage: elements.showPercentage.classList.contains("on"),
+  };
+}
+
+async function saveModalSettings() {
+  if (state.settingsSaving) return;
+  setSettingsBusy(true);
+  try {
+    const snapshot = await window.tickerPin.saveSettings(settingsPayload([...state.settings.symbols]));
+    applySnapshot(snapshot, true);
+  } catch (error) {
+    renderSettings();
+    showToast(error.message || String(error), "error");
+  } finally {
+    setSettingsBusy(false);
+  }
+}
+
 function renderStatus(errors = 0) {
   const badge = elements.statusBadge;
   const label = badge.querySelector("strong");
@@ -179,35 +234,44 @@ elements.addSymbolButton.addEventListener("click", () => {
   setDirty();
 });
 
-elements.refreshMinutes.addEventListener("change", () => setDirty());
+elements.settingsButton.addEventListener("click", openSettings);
+elements.settingsCloseButton.addEventListener("click", closeSettings);
+elements.settingsModal.addEventListener("mousedown", (event) => {
+  if (event.target === elements.settingsModal) closeSettings();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !elements.settingsModal.hidden) closeSettings();
+});
+
+elements.refreshMinutes.addEventListener("change", saveModalSettings);
 elements.theme.addEventListener("change", () => {
   applyTheme(elements.theme.value);
-  setDirty();
+  void saveModalSettings();
 });
 elements.launchAtLogin.addEventListener("click", () => {
   const enabled = !elements.launchAtLogin.classList.contains("on");
   elements.launchAtLogin.classList.toggle("on", enabled);
   elements.launchAtLogin.setAttribute("aria-checked", String(enabled));
-  setDirty();
+  void saveModalSettings();
 });
 elements.showTitle.addEventListener("click", () => {
   const enabled = !elements.showTitle.classList.contains("on");
   elements.showTitle.classList.toggle("on", enabled);
   elements.showTitle.setAttribute("aria-checked", String(enabled));
-  setDirty();
+  void saveModalSettings();
 });
 elements.showExtendedHours.addEventListener("click", () => {
   const enabled = !elements.showExtendedHours.classList.contains("on");
   elements.showExtendedHours.classList.toggle("on", enabled);
   elements.showExtendedHours.setAttribute("aria-checked", String(enabled));
-  setDirty();
+  void saveModalSettings();
 });
-elements.matrixFont.addEventListener("change", () => setDirty());
+elements.matrixFont.addEventListener("change", saveModalSettings);
 elements.showPercentage.addEventListener("click", () => {
   const enabled = !elements.showPercentage.classList.contains("on");
   elements.showPercentage.classList.toggle("on", enabled);
   elements.showPercentage.setAttribute("aria-checked", String(enabled));
-  setDirty();
+  void saveModalSettings();
 });
 
 elements.refreshButton.addEventListener("click", async () => {
@@ -229,17 +293,7 @@ elements.saveButton.addEventListener("click", async () => {
   elements.saveButton.disabled = true;
   elements.saveButton.textContent = "Saving…";
   try {
-    const snapshot = await window.tickerPin.saveSettings({
-      symbols,
-      rotationSeconds: 5,
-      refreshMinutes: Number(elements.refreshMinutes.value),
-      launchAtLogin: elements.launchAtLogin.classList.contains("on"),
-      theme: elements.theme.value,
-      showTitle: elements.showTitle.classList.contains("on"),
-      showExtendedHours: elements.showExtendedHours.classList.contains("on"),
-      matrixFont: elements.matrixFont.value,
-      showPercentage: elements.showPercentage.classList.contains("on"),
-    });
+    const snapshot = await window.tickerPin.saveSettings(settingsPayload(symbols));
     state.dirty = false;
     applySnapshot(snapshot);
     setDirty(false);
