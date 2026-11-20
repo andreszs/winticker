@@ -31,7 +31,7 @@ namespace TickerPin.Native
         {
             if (args.Length < 1)
             {
-                Console.Error.WriteLine("Usage: DeskBandInstaller install|uninstall|show|show-wait|hide|status [dll] [electron] [project]");
+                Console.Error.WriteLine("Usage: DeskBandInstaller install|register|uninstall|show|show-wait|hide|status [dll] [electron] [project]");
                 return 2;
             }
 
@@ -52,6 +52,14 @@ namespace TickerPin.Native
                     int result = Show(true);
                     Console.WriteLine("TickerPin DeskBand registered. ShowDeskBand HRESULT: 0x" + result.ToString("X8"));
                     return result < 0 ? 1 : 0;
+                }
+                if (action == "register")
+                {
+                    if (args.Length < 4) throw new ArgumentException("Register requires DLL, Electron executable and project paths.");
+                    Register(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), Path.GetFullPath(args[3]));
+                    NotifyRegistrationChanged();
+                    Console.WriteLine("TickerPin DeskBand registered without changing visibility.");
+                    return 0;
                 }
                 if (action == "uninstall")
                 {
