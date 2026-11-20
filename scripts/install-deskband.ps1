@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $builder = Join-Path $PSScriptRoot 'build-deskband.ps1'
 $bandPathFile = Join-Path $projectRoot 'native\bin\deskband-build-path.txt'
-$installerExe = Join-Path $projectRoot 'native\bin\DeskBandInstaller.exe'
+$installerExe = Join-Path $projectRoot 'native\bin\WinTickerDeskBandInstaller.exe'
 $electronExe = Join-Path $projectRoot 'node_modules\electron\dist\electron.exe'
 
 & $builder

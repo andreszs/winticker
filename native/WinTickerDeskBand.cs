@@ -9,10 +9,10 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
-[assembly: System.Reflection.AssemblyTitle("TickerPin DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("2.2.0.0")]
+[assembly: System.Reflection.AssemblyTitle("WinTicker DeskBand")]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
 
-namespace TickerPin.Native
+namespace WinTicker.Native
 {
     internal static class HResults
     {
@@ -137,9 +137,9 @@ namespace TickerPin.Native
     }
 
     [ComVisible(true)]
-    [Guid(TickerPinDeskBand.ClassId)]
+    [Guid(WinTickerDeskBand.ClassId)]
     [ClassInterface(ClassInterfaceType.None)]
-    public sealed class TickerPinDeskBand : UserControl, IDeskBand2, IObjectWithSite, IPersistStream, IInputObject
+    public sealed class WinTickerDeskBand : UserControl, IDeskBand2, IObjectWithSite, IPersistStream, IInputObject
     {
         public const string ClassId = "8B9C6CF8-6F58-4B55-8E7D-3F74E0D6A1C2";
         private const uint DBIM_MINSIZE = 0x0001;
@@ -171,7 +171,7 @@ namespace TickerPin.Native
         private DateTime renderedFrameWriteTime;
         private string renderedFramePath = String.Empty;
 
-        public TickerPinDeskBand()
+        public WinTickerDeskBand()
         {
             Log("Constructor in process " + Process.GetCurrentProcess().ProcessName + " (" + Process.GetCurrentProcess().Id + ")");
             AutoScaleMode = AutoScaleMode.None;
@@ -181,9 +181,9 @@ namespace TickerPin.Native
             MinimumSize = new Size(285, 28);
             Size = new Size(335, 40);
             Cursor = Cursors.Hand;
-            frameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TickerPin");
-            statePath = Path.Combine(frameDirectory, "deskband-state.txt");
-            metricsPath = Path.Combine(frameDirectory, "deskband-metrics.txt");
+            frameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinTicker");
+            statePath = Path.Combine(frameDirectory, "winticker-state.txt");
+            metricsPath = Path.Combine(frameDirectory, "winticker-metrics.txt");
             toolTip = new ToolTip();
             refreshTimer = new Timer();
             refreshTimer.Interval = 50;
@@ -206,7 +206,7 @@ namespace TickerPin.Native
             Color foreground = lightTaskbar ? Color.FromArgb(28, 34, 45) : Color.White;
             using (Font font = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point))
             {
-                TextRenderer.DrawText(g, "TickerPin is starting…", font, ClientRectangle, foreground,
+                TextRenderer.DrawText(g, "WinTicker is starting…", font, ClientRectangle, foreground,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             }
         }
@@ -289,7 +289,7 @@ namespace TickerPin.Native
 
         private void RefreshFrame()
         {
-            string nextPath = Path.Combine(frameDirectory, lightTaskbar ? "deskband-frame-light.png" : "deskband-frame-dark.png");
+            string nextPath = Path.Combine(frameDirectory, lightTaskbar ? "winticker-frame-light.png" : "winticker-frame-dark.png");
             if (!File.Exists(nextPath)) return;
             DateTime nextWriteTime = File.GetLastWriteTimeUtc(nextPath);
             if (nextPath == renderedFramePath && nextWriteTime == renderedFrameWriteTime) return;
@@ -339,7 +339,7 @@ namespace TickerPin.Native
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\TickerPin"))
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\WinTicker"))
                 {
                     string executable = Convert.ToString(key == null ? null : key.GetValue("ElectronPath"));
                     string project = Convert.ToString(key == null ? null : key.GetValue("ProjectPath"));
@@ -443,9 +443,9 @@ namespace TickerPin.Native
         {
             try
             {
-                string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TickerPin");
+                string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinTicker");
                 Directory.CreateDirectory(directory);
-                File.AppendAllText(Path.Combine(directory, "deskband.log"), DateTime.Now.ToString("O") + " " + message + Environment.NewLine);
+                File.AppendAllText(Path.Combine(directory, "winticker.log"), DateTime.Now.ToString("O") + " " + message + Environment.NewLine);
             }
             catch { }
         }
@@ -462,7 +462,7 @@ namespace TickerPin.Native
 
             internal static QuoteState Loading()
             {
-                return new QuoteState { Symbol = "TickerPin", Price = "Loading…", Percent = "", Session = "", Error = "" };
+                return new QuoteState { Symbol = "WinTicker", Price = "Loading…", Percent = "", Session = "", Error = "" };
             }
 
             internal static QuoteState Parse(string value)

@@ -19,7 +19,7 @@ app.whenReady().then(async () => {
   await window.loadFile(path.join(__dirname, "..", "src", "index.html"));
   await new Promise((resolve) => setTimeout(resolve, 350));
   const image = await window.webContents.capturePage();
-  const output = path.join(__dirname, "..", "docs", "tickerpin-settings.png");
+  const output = path.join(__dirname, "..", "docs", "winticker-settings.png");
   fs.mkdirSync(path.dirname(output), { recursive: true });
   fs.writeFileSync(output, image.toPNG());
   await window.close();

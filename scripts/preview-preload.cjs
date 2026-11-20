@@ -35,7 +35,7 @@ const sample = {
   lastUpdated: new Date().toISOString(),
 };
 
-contextBridge.exposeInMainWorld("tickerPin", {
+contextBridge.exposeInMainWorld("winTicker", {
   bootstrap: async () => sample,
   saveSettings: async () => sample,
   refreshQuotes: async () => sample,

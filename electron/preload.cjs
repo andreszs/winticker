@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("tickerPin", {
+contextBridge.exposeInMainWorld("winTicker", {
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   refreshQuotes: () => ipcRenderer.invoke("quotes:refresh"),

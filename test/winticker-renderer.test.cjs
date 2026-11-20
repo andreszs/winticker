@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fontFor, layoutTicker, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/deskband-renderer.cjs");
+const { fontFor, layoutTicker, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",

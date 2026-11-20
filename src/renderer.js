@@ -136,7 +136,7 @@ function createStockRow(symbol, index) {
   });
   row.querySelector(".remove-button").addEventListener("click", () => {
     if (elements.watchlist.children.length <= 1) {
-      showToast("TickerPin needs at least one symbol.", "error");
+      showToast("WinTicker needs at least one symbol.", "error");
       return;
     }
     row.remove();
@@ -220,7 +220,7 @@ async function saveModalSettings() {
   if (state.settingsSaving) return;
   setSettingsBusy(true);
   try {
-    const snapshot = await window.tickerPin.saveSettings(settingsPayload([...state.settings.symbols]));
+    const snapshot = await window.winTicker.saveSettings(settingsPayload([...state.settings.symbols]));
     applySnapshot(snapshot, true);
   } catch (error) {
     renderSettings();
@@ -328,7 +328,7 @@ elements.refreshButton.addEventListener("click", async () => {
   state.refreshing = true;
   renderStatus();
   try {
-    applySnapshot(await window.tickerPin.refreshQuotes(), true);
+    applySnapshot(await window.winTicker.refreshQuotes(), true);
   } catch (error) {
     state.refreshing = false;
     renderStatus(1);
@@ -343,7 +343,7 @@ elements.saveButton.addEventListener("click", async () => {
   elements.saveButton.disabled = true;
   elements.saveButton.textContent = "Saving…";
   try {
-    const snapshot = await window.tickerPin.saveSettings(settingsPayload(symbols));
+    const snapshot = await window.winTicker.saveSettings(settingsPayload(symbols));
     state.dirty = false;
     applySnapshot(snapshot);
     setDirty(false);
@@ -355,20 +355,20 @@ elements.saveButton.addEventListener("click", async () => {
   }
 });
 
-elements.closeButton.addEventListener("click", () => window.tickerPin.hideWindow());
+elements.closeButton.addEventListener("click", () => window.winTicker.hideWindow());
 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (elements.theme.value === "system") applyTheme("system");
 });
 
-window.tickerPin.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
-window.tickerPin.onStatusUpdated((status) => {
+window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
+window.winTicker.onStatusUpdated((status) => {
   state.refreshing = status.refreshing;
   state.lastUpdated = status.lastUpdated;
   renderStatus(status.errors || 0);
 });
 
-window.tickerPin.bootstrap().then((snapshot) => {
+window.winTicker.bootstrap().then((snapshot) => {
   applySnapshot(snapshot);
   setDirty(false);
 }).catch((error) => showToast(error.message || String(error), "error"));

@@ -12,7 +12,7 @@ const {
   Tray,
 } = require("electron");
 const { fetchQuotes } = require("../lib/quote-service.cjs");
-const { renderAnimatedDeskBandSvg } = require("../lib/deskband-renderer.cjs");
+const { renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -21,7 +21,8 @@ const {
 } = require("../lib/transition-preview.cjs");
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
 
-if (process.platform === "win32") app.setAppUserModelId("net.argim.tickerpin");
+app.setName("WinTicker");
+if (process.platform === "win32") app.setAppUserModelId("net.argim.winticker");
 
 const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) app.quit();
@@ -63,11 +64,20 @@ function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
 }
 
+function legacySettingsPath() {
+  return path.join(path.dirname(app.getPath("userData")), "ticker-pin", "settings.json");
+}
+
 function loadSettings() {
   try {
     settings = normalizeSettings(JSON.parse(fs.readFileSync(settingsPath(), "utf8")));
   } catch {
-    settings = normalizeSettings(DEFAULT_SETTINGS);
+    try {
+      settings = normalizeSettings(JSON.parse(fs.readFileSync(legacySettingsPath(), "utf8")));
+      persistSettings();
+    } catch {
+      settings = normalizeSettings(DEFAULT_SETTINGS);
+    }
   }
 }
 
@@ -88,7 +98,7 @@ function appIconDataUrl() {
 }
 
 function trayImage(symbol, direction = "neutral") {
-  const label = String(symbol || "TP").replace(/[^A-Z0-9]/g, "").slice(0, 3) || "TP";
+  const label = String(symbol || "WT").replace(/[^A-Z0-9]/g, "").slice(0, 3) || "WT";
   const fill = direction === "up" ? "#12946f" : direction === "down" ? "#d94762" : "#526fdf";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
     <rect x="1" y="1" width="30" height="30" rx="7" fill="${fill}"/>
@@ -116,7 +126,7 @@ function formatPercent(quote) {
 }
 
 function currentSymbol() {
-  if (!settings.symbols.length) return "TP";
+  if (!settings.symbols.length) return "WT";
   currentIndex = ((currentIndex % settings.symbols.length) + settings.symbols.length) % settings.symbols.length;
   return settings.symbols[currentIndex];
 }
@@ -132,9 +142,27 @@ function writeFrameFile(filePath, buffer) {
   }
 }
 
-function readDeskBandMetrics(directory) {
+function frameTargets() {
+  const localData = process.env.LOCALAPPDATA || path.dirname(app.getPath("userData"));
+  return [
+    {
+      directory: path.join(localData, "WinTicker"),
+      metricsName: "winticker-metrics.txt",
+      stateName: "winticker-state.txt",
+      frameName: (theme) => `winticker-frame-${theme}.png`,
+    },
+    {
+      directory: path.join(localData, "TickerPin"),
+      metricsName: "deskband-metrics.txt",
+      stateName: "deskband-state.txt",
+      frameName: (theme) => `deskband-frame-${theme}.png`,
+    },
+  ];
+}
+
+function readDeskBandMetrics(target) {
   try {
-    const [widthValue, heightValue, dpiValue, themeValue] = fs.readFileSync(path.join(directory, "deskband-metrics.txt"), "utf8").trim().split("\t");
+    const [widthValue, heightValue, dpiValue, themeValue] = fs.readFileSync(path.join(target.directory, target.metricsName), "utf8").trim().split("\t");
     const width = Number(widthValue);
     const height = Number(heightValue);
     const dpi = Number(dpiValue);
@@ -207,8 +235,9 @@ function resetAnimation() {
 }
 
 function frameOptions() {
-  const directory = path.join(process.env.LOCALAPPDATA || app.getPath("userData"), "TickerPin");
-  const metrics = readDeskBandMetrics(directory);
+  const targets = frameTargets();
+  const metricsTarget = targets.find((target) => fs.existsSync(path.join(target.directory, target.metricsName))) || targets[0];
+  const metrics = readDeskBandMetrics(metricsTarget);
   const items = displayItems();
   const current = items[animation.itemIndex % Math.max(1, items.length)] || { symbol: currentSymbol(), quote: null, metric: "—" };
   const next = items[animation.nextItemIndex % Math.max(1, items.length)] || current;
@@ -218,7 +247,7 @@ function frameOptions() {
   const pulse = settings.pulseOnUpdate && Date.now() < animation.pulseUntil
     && Math.floor(Date.now() / Math.max(100, tickMs * 2)) % 2 === 0;
   return {
-    directory,
+    targets,
     theme: metrics.theme,
     width: metrics.width,
     height: metrics.height,
@@ -245,7 +274,10 @@ function frameOptions() {
 async function renderFrame(job) {
   const svg = renderAnimatedDeskBandSvg(job);
   const image = await sharp(Buffer.from(svg)).png().toBuffer();
-  writeFrameFile(path.join(job.directory, `deskband-frame-${job.theme}.png`), image);
+  for (const target of job.targets) {
+    fs.mkdirSync(target.directory, { recursive: true });
+    writeFrameFile(path.join(target.directory, target.frameName(job.theme)), image);
+  }
 }
 
 async function pumpFrames() {
@@ -271,8 +303,6 @@ function queueDeskBandFrame() {
 }
 
 function writeDeskBandState(symbol, quote, error = null) {
-  const directory = path.join(process.env.LOCALAPPDATA || app.getPath("userData"), "TickerPin");
-  const stateFile = path.join(directory, "deskband-state.txt");
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
   const series = Array.isArray(quote?.series)
     ? quote.series.map((point) => `${Math.trunc(point.time)},${Number(point.price).toFixed(5)}`).join(";")
@@ -294,8 +324,10 @@ function writeDeskBandState(symbol, quote, error = null) {
     settings.pauseOnHover ? "1" : "0",
   ].map((value) => String(value).replace(/[\t\r\n]/g, " "));
   try {
-    fs.mkdirSync(directory, { recursive: true });
-    fs.writeFileSync(stateFile, fields.join("\t"), "utf8");
+    for (const target of frameTargets()) {
+      fs.mkdirSync(target.directory, { recursive: true });
+      fs.writeFileSync(path.join(target.directory, target.stateName), fields.join("\t"), "utf8");
+    }
   } catch (error) {
     console.error("Could not update the DeskBand state:", error);
     // A stale band value is preferable to interrupting quote updates.
@@ -317,8 +349,8 @@ function updateTrayMetadata() {
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
   tray.setImage(trayImage(symbol, direction));
   tray.setToolTip(quote
-    ? `${symbol}  ${formatPrice(quote)}  ${formatPercent(quote)}\nTickerPin · ${quote.marketState || "Market data"}`
-    : `${symbol} · ${quoteErrors.get(symbol) || "Loading quote…"}\nTickerPin`);
+    ? `${symbol}  ${formatPrice(quote)}  ${formatPercent(quote)}\nWinTicker · ${quote.marketState || "Market data"}`
+    : `${symbol} · ${quoteErrors.get(symbol) || "Loading quote…"}\nWinTicker`);
   rebuildTrayMenu();
 }
 
@@ -335,14 +367,14 @@ function rebuildTrayMenu() {
     };
   });
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "TickerPin", enabled: false },
+    { label: "WinTicker", enabled: false },
     { type: "separator" },
     ...quoteItems,
     { type: "separator" },
     { label: refreshing ? "Refreshing quotes…" : "Refresh now", enabled: !refreshing, click: () => void refreshQuotes() },
     { label: "Settings", click: showWindow },
     { type: "separator" },
-    { label: "Quit TickerPin", click: () => { quitting = true; app.quit(); } },
+    { label: "Quit WinTicker", click: () => { quitting = true; app.quit(); } },
   ]));
 }
 
@@ -479,7 +511,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 620,
     show: false,
-    title: "TickerPin",
+    title: "WinTicker",
     backgroundColor: dark ? "#080d19" : "#f4f7fb",
     icon: nativeImage.createFromDataURL(appIconDataUrl()),
     webPreferences: {
@@ -558,7 +590,7 @@ function registerIpc() {
 app.on("second-instance", showWindow);
 app.on("before-quit", () => { quitting = true; });
 app.on("window-all-closed", () => {
-  // TickerPin keeps running in the notification area.
+  // WinTicker keeps running in the Windows taskbar and notification area.
 });
 
 app.whenReady().then(() => {

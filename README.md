@@ -1,6 +1,6 @@
-# TickerPin
+# WinTicker
 
-TickerPin is a Windows 10 DeskBand that rotates one stock quote every five seconds without requiring an account. It starts with five symbols—AAPL, MSFT, NVDA, AMZN and GOOGL—and retrieves public market data from Yahoo Finance. Electron provides the settings window, quote producer and reloadable visual renderer. A minimal native x64 DeskBand only hosts the generated frame inside the taskbar.
+WinTicker is a Windows 10 DeskBand that presents live stock quotes without requiring an account. It starts with five symbols—AAPL, MSFT, NVDA, AMZN and GOOGL—and retrieves public market data from Yahoo Finance. Electron provides the settings window, quote producer and reloadable visual renderer. A minimal native x64 DeskBand only hosts the generated frame inside the taskbar.
 
 ## Run locally
 
@@ -10,13 +10,13 @@ npm run deskband:install
 npm start
 ```
 
-The first installation displays a Windows confirmation asking whether to add the TickerPin toolbar. Accept it once. Restarting TickerPin does not register the toolbar again or request another confirmation. Re-running the installer while the band is visible preserves its current visibility and stages the updated native DLL for the next Explorer session.
+The first installation displays a Windows confirmation asking whether to add the WinTicker toolbar. Accept it once. Restarting WinTicker does not register the toolbar again or request another confirmation. Re-running the installer while the band is visible preserves its current visibility and stages the updated native DLL for the next Explorer session.
 
 Closing or minimizing the application window removes it from the taskbar while the native DeskBand keeps showing the market display. Click the band to reopen the application. Its gear button opens an ADB Device Suite-style Settings modal; changes there are saved immediately. The ticker uses Matrix Sans Screen by default and Matrix Sans Print can be selected in settings. Colored dot-matrix triangles mark upward, downward and unchanged sessions.
 
-The display can rotate cards or run every quote as a continuous tape. Tape always dedicates the complete matrix to unambiguous text and separators, so it never displays a chart. Rotation supports instant changes, vertical push, column wipe and deterministic dot dissolve; every movement advances by complete matrix rows or columns. Selecting a different transition queues an immediate demonstration after a short settling pause; an animation already in progress is always allowed to finish first. Motion speed, hold time, direction, transition scope, graph behavior, metric sequence, tape separator, hover pause, update pulse and discrete matrix brightness are configurable. The full metric cycle includes percentage, price, absolute change, volume, daily range and market session. Extended-hours points and shading are enabled by default and can be disabled; the optional `TickerPin` label is disabled by default.
+The display can rotate cards or run every quote as a continuous tape. Tape always dedicates the complete matrix to unambiguous text and separators, so it never displays a chart. Rotation supports instant changes, vertical push, column wipe and deterministic dot dissolve; every movement advances by complete matrix rows or columns. Selecting a different transition queues an immediate demonstration after a short settling pause; an animation already in progress is always allowed to finish first. Motion speed, hold time, direction, transition scope, graph behavior, metric sequence, tape separator, hover pause, update pulse and discrete matrix brightness are configurable. The full metric cycle includes percentage, price, absolute change, volume, daily range and market session. Extended-hours points and shading are enabled by default and can be disabled; the optional `WT` label is disabled by default.
 
-The stable native host publishes its exact client width, height, DPI and taskbar theme in `%LOCALAPPDATA%\TickerPin\deskband-metrics.txt`, then reads a matching `deskband-frame-light.png` or `deskband-frame-dark.png`. The reloadable Electron renderer coalesces animation work and atomically replaces only the latest native-size frame; intermediate work is discarded when rendering falls behind. The host composites frames over Explorer at 1:1 with no interpolation. The inactive dot lattice never moves: animation changes only the state and discrete intensity of fixed cells.
+The stable native host publishes its exact client width, height, DPI and taskbar theme in `%LOCALAPPDATA%\WinTicker\winticker-metrics.txt`, then reads a matching `winticker-frame-light.png` or `winticker-frame-dark.png`. The reloadable Electron renderer coalesces animation work and atomically replaces only the latest native-size frame; intermediate work is discarded when rendering falls behind. The host composites frames over Explorer at 1:1 with no interpolation. The inactive dot lattice never moves: animation changes only the state and discrete intensity of fixed cells.
 
 The bundled Matrix Sans Screen and Matrix Sans Print font files are distributed under the SIL Open Font License 1.1; its text is included at `assets/fonts/OFL-MatrixSans.txt`.
 
@@ -27,4 +27,4 @@ npm test
 npm run check
 ```
 
-Quotes may be delayed or unavailable and are provided for informational purposes only. TickerPin is not affiliated with or endorsed by Yahoo.
+Quotes may be delayed or unavailable and are provided for informational purposes only. WinTicker is not affiliated with or endorsed by Yahoo.

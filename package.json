@@ -1,7 +1,8 @@
 {
-  "name": "ticker-pin",
+  "name": "winticker",
+  "productName": "WinTicker",
   "version": "0.1.0",
-  "description": "A lightweight Windows tray app for rotating stock quotes.",
+  "description": "A genuine dot-matrix Windows taskbar ticker for live market quotes.",
   "author": "Andrés Zsögön",
   "license": "MIT",
   "main": "electron/main.cjs",
