@@ -94,7 +94,7 @@
             <select id="transition" aria-label="Transition">
               <option value="instant">Instant</option>
               <option value="vertical">Vertical push</option>
-              <option value="wipe">Column wipe</option>
+              <option value="wipe">Column wipe + DOS cursor</option>
               <option value="dissolve">Dot dissolve</option>
             </select>
           </div>
@@ -122,14 +122,6 @@
               <option value="right">Right</option>
             </select>
           </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Transition scope</strong><span>Move the entire display or keep the graph docked.</span></div>
-            <select id="transitionScope" aria-label="Transition scope">
-              <option value="quote">Quote only</option>
-              <option value="all">Entire display</option>
-            </select>
-          </div>
-
           <div class="settings-section">CONTENT</div>
           <div class="setting-row">
             <div class="setting-copy"><strong>Mini graph</strong><span>Available for rotating cards; Tape always uses text only.</span></div>
@@ -158,15 +150,8 @@
             </select>
           </div>
           <div class="setting-row">
-            <div class="setting-copy"><strong>Matrix font</strong><span>Choose square screen dots or circular printed dots.</span></div>
-            <select id="matrixFont" aria-label="Matrix font">
-              <option value="screen">Matrix Sans Screen</option>
-              <option value="print">Matrix Sans Print</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Show WT prefix</strong><span>Add a compact product prefix to the single-line ticker.</span></div>
-            <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show WT prefix" aria-checked="false"><span></span></button>
+            <div class="setting-copy"><strong>Show WinTicker prefix</strong><span>Prepend “WT” (WinTicker) before each stock symbol.</span></div>
+            <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show WinTicker prefix" aria-checked="false"><span></span></button>
           </div>
           <div class="setting-row">
             <div class="setting-copy"><strong>Show extended hours</strong><span>Include premarket and after-hours activity in the mini chart.</span></div>

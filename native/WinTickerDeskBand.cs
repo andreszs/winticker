@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("WinTicker DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
 
 namespace WinTicker.Native
 {
@@ -158,6 +158,7 @@ namespace WinTicker.Native
         private object site;
         private bool compositionEnabled;
         private readonly Timer refreshTimer;
+        private readonly Timer animationTimer;
         private readonly ToolTip toolTip;
         private readonly string statePath;
         private readonly string frameDirectory;
@@ -170,6 +171,11 @@ namespace WinTicker.Native
         private Bitmap renderedFrame;
         private DateTime renderedFrameWriteTime;
         private string renderedFramePath = String.Empty;
+        private Bitmap tapeStrip;
+        private DateTime tapeStripWriteTime;
+        private string tapeStripPath = String.Empty;
+        private int tapeOffsetCells;
+        private long nextTapeStep;
 
         public WinTickerDeskBand()
         {
@@ -189,6 +195,10 @@ namespace WinTicker.Native
             refreshTimer.Interval = 50;
             refreshTimer.Tick += delegate { RefreshState(); };
             refreshTimer.Start();
+            animationTimer = new Timer();
+            animationTimer.Interval = 16;
+            animationTimer.Tick += delegate { AdvanceTape(); };
+            animationTimer.Start();
             ReadTheme();
             RefreshState();
         }
@@ -197,6 +207,12 @@ namespace WinTicker.Native
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
+            if (quote.DisplayMode == "tape" && tapeStrip != null && tapeStrip.Height == ClientSize.Height)
+            {
+                DrawMatrixBackground(g);
+                DrawTape(g);
+                return;
+            }
             if (renderedFrame != null && renderedFrame.Width == ClientSize.Width && renderedFrame.Height == ClientSize.Height)
             {
                 g.CompositingMode = CompositingMode.SourceOver;
@@ -248,6 +264,7 @@ namespace WinTicker.Native
         {
             hovered = false;
             base.OnMouseLeave(e);
+            nextTapeStep = 0;
             RefreshState();
         }
 
@@ -256,8 +273,10 @@ namespace WinTicker.Native
             if (disposing)
             {
                 refreshTimer.Dispose();
+                animationTimer.Dispose();
                 toolTip.Dispose();
                 if (renderedFrame != null) renderedFrame.Dispose();
+                if (tapeStrip != null) tapeStrip.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -271,14 +290,21 @@ namespace WinTicker.Native
                     string next = File.ReadAllText(statePath);
                     if (next != rawState)
                     {
+                        QuoteState previous = quote;
                         QuoteState parsed = QuoteState.Parse(next);
                         rawState = next;
                         quote = parsed;
+                        if (previous.DisplayMode != parsed.DisplayMode || previous.ScrollDirection != parsed.ScrollDirection)
+                        {
+                            tapeOffsetCells = 0;
+                            nextTapeStep = 0;
+                        }
                         toolTip.SetToolTip(this, parsed.ToolTip);
                     }
                 }
                 ReadTheme();
                 PublishMetrics();
+                RefreshTapeStrip();
                 if (!(hovered && quote.PauseOnHover)) RefreshFrame();
             }
             catch
@@ -307,6 +333,81 @@ namespace WinTicker.Native
             renderedFrameWriteTime = nextWriteTime;
             if (previous != null) previous.Dispose();
             Invalidate();
+        }
+
+        private void RefreshTapeStrip()
+        {
+            if (quote.DisplayMode != "tape") return;
+            string nextPath = Path.Combine(frameDirectory, lightTaskbar ? "winticker-tape-light.png" : "winticker-tape-dark.png");
+            if (!File.Exists(nextPath)) return;
+            DateTime nextWriteTime = File.GetLastWriteTimeUtc(nextPath);
+            if (nextPath == tapeStripPath && nextWriteTime == tapeStripWriteTime) return;
+
+            Bitmap nextStrip;
+            using (FileStream stream = new FileStream(nextPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (Image source = Image.FromStream(stream))
+            {
+                if (source.Width <= 0 || source.Height != ClientSize.Height) return;
+                nextStrip = new Bitmap(source);
+            }
+            Bitmap previous = tapeStrip;
+            tapeStrip = nextStrip;
+            tapeStripPath = nextPath;
+            tapeStripWriteTime = nextWriteTime;
+            tapeOffsetCells = 0;
+            nextTapeStep = 0;
+            if (previous != null) previous.Dispose();
+            Invalidate();
+        }
+
+        private void AdvanceTape()
+        {
+            if (quote.DisplayMode != "tape" || tapeStrip == null || (hovered && quote.PauseOnHover)) return;
+            long now = Stopwatch.GetTimestamp();
+            if (nextTapeStep != 0 && now < nextTapeStep) return;
+            int interval = quote.MotionSpeed == "fast" ? 32 : quote.MotionSpeed == "slow" ? 80 : 48;
+            nextTapeStep = now + (Stopwatch.Frequency * interval / 1000);
+            int pitch = ClientSize.Height >= 36 ? 4 : 3;
+            int cells = Math.Max(1, tapeStrip.Width / pitch);
+            tapeOffsetCells = (tapeOffsetCells + 1) % cells;
+            Invalidate();
+        }
+
+        private void DrawMatrixBackground(Graphics graphics)
+        {
+            int pitch = ClientSize.Height >= 36 ? 4 : 3;
+            int alpha = quote.Brightness == "dim" ? 20 : quote.Brightness == "bright" ? 64 : 41;
+            Color baseColor = lightTaskbar ? Color.FromArgb(89, 98, 112) : Color.FromArgb(142, 154, 168);
+            using (Brush brush = new SolidBrush(Color.FromArgb(alpha, baseColor)))
+            {
+                for (int y = 1; y < ClientSize.Height; y += pitch)
+                    for (int x = 1; x < ClientSize.Width; x += pitch)
+                        graphics.FillRectangle(brush, x, y, 1, 1);
+            }
+        }
+
+        private void DrawTape(Graphics graphics)
+        {
+            if (tapeStrip == null || tapeStrip.Width <= 0) return;
+            int pitch = ClientSize.Height >= 36 ? 4 : 3;
+            int offset = (tapeOffsetCells * pitch) % tapeStrip.Width;
+            if (quote.ScrollDirection == "right" && offset != 0) offset = tapeStrip.Width - offset;
+            graphics.CompositingMode = CompositingMode.SourceOver;
+            graphics.CompositingQuality = CompositingQuality.HighSpeed;
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            graphics.SmoothingMode = SmoothingMode.None;
+            int destinationX = 0;
+            int sourceX = offset;
+            while (destinationX < ClientSize.Width)
+            {
+                int segment = Math.Min(tapeStrip.Width - sourceX, ClientSize.Width - destinationX);
+                graphics.DrawImage(tapeStrip,
+                    new Rectangle(destinationX, 0, segment, ClientSize.Height),
+                    new Rectangle(sourceX, 0, segment, ClientSize.Height), GraphicsUnit.Pixel);
+                destinationX += segment;
+                sourceX = 0;
+            }
         }
 
         private void PublishMetrics()
@@ -384,6 +485,7 @@ namespace WinTicker.Native
                 NativeMethods.SetParent(Handle, parent);
                 NativeMethods.ShowWindow(Handle, 5);
                 refreshTimer.Start();
+                animationTimer.Start();
                 Log("SetSite completed. Parent=" + parent + ", child=" + Handle);
                 return HResults.S_OK;
             }
@@ -410,8 +512,8 @@ namespace WinTicker.Native
 
         public int GetWindow(out IntPtr phwnd) { phwnd = Handle; return HResults.S_OK; }
         public int ContextSensitiveHelp(bool fEnterMode) { return HResults.E_NOTIMPL; }
-        public int ShowDW(bool fShow) { if (IsHandleCreated) NativeMethods.ShowWindow(Handle, fShow ? 5 : 0); return HResults.S_OK; }
-        public int CloseDW(uint dwReserved) { refreshTimer.Stop(); if (IsHandleCreated) NativeMethods.ShowWindow(Handle, 0); return HResults.S_OK; }
+        public int ShowDW(bool fShow) { if (fShow) { refreshTimer.Start(); animationTimer.Start(); } if (IsHandleCreated) NativeMethods.ShowWindow(Handle, fShow ? 5 : 0); return HResults.S_OK; }
+        public int CloseDW(uint dwReserved) { refreshTimer.Stop(); animationTimer.Stop(); if (IsHandleCreated) NativeMethods.ShowWindow(Handle, 0); return HResults.S_OK; }
         public int ResizeBorderDW(IntPtr prcBorder, object punkToolbarSite, bool fReserved) { return HResults.E_NOTIMPL; }
 
         public int GetBandInfo(uint dwBandID, uint dwViewMode, ref DESKBANDINFO pdbi)
@@ -458,11 +560,18 @@ namespace WinTicker.Native
             internal string Session;
             internal string Error;
             internal bool PauseOnHover;
+            internal string DisplayMode;
+            internal string ScrollDirection;
+            internal string MotionSpeed;
+            internal string Brightness;
             internal string ToolTip { get { return String.IsNullOrWhiteSpace(Error) ? Symbol + " " + Price + " " + Percent + (String.IsNullOrWhiteSpace(Session) ? "" : " · " + Session) : Symbol + " — " + Error; } }
 
             internal static QuoteState Loading()
             {
-                return new QuoteState { Symbol = "WinTicker", Price = "Loading…", Percent = "", Session = "", Error = "" };
+                return new QuoteState {
+                    Symbol = "WinTicker", Price = "Loading…", Percent = "", Session = "", Error = "",
+                    DisplayMode = "rotate", ScrollDirection = "left", MotionSpeed = "classic", Brightness = "standard"
+                };
             }
 
             internal static QuoteState Parse(string value)
@@ -472,7 +581,11 @@ namespace WinTicker.Native
                 return new QuoteState {
                     Symbol = parts[0], Price = parts[1], Percent = parts[2],
                     Error = parts[6], Session = parts.Length > 8 ? parts[8] : parts[4],
-                    PauseOnHover = parts.Length > 13 && parts[13] == "1"
+                    PauseOnHover = parts.Length > 13 && parts[13] == "1",
+                    DisplayMode = parts.Length > 14 && parts[14] == "tape" ? "tape" : "rotate",
+                    ScrollDirection = parts.Length > 15 && parts[15] == "right" ? "right" : "left",
+                    MotionSpeed = parts.Length > 16 ? parts[16] : "classic",
+                    Brightness = parts.Length > 17 ? parts[17] : "standard"
                 };
             }
         }

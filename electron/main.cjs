@@ -12,7 +12,7 @@ const {
   Tray,
 } = require("electron");
 const { fetchQuotes } = require("../lib/quote-service.cjs");
-const { renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -45,6 +45,7 @@ let quitting = false;
 let lastUpdated = null;
 let pendingFrame = null;
 let frameWorkerRunning = false;
+let tapeRenderSignature = null;
 let animation = {
   itemIndex: 0,
   nextItemIndex: 1,
@@ -56,14 +57,14 @@ let animation = {
   graphReveal: 1,
   pulseUntil: 0,
   activeTransition: "vertical",
-  activeTransitionScope: "quote",
   previewPending: false,
   previewTransition: null,
   previewDelayMs: 0,
 };
 
 const MOTION_INTERVALS = Object.freeze({ slow: 160, classic: 100, fast: 60 });
-const TRANSITION_STEPS = Object.freeze({ instant: 1, vertical: 10, wipe: 7, dissolve: 7 });
+const NATIVE_TAPE_SYNC_MS = 200;
+const TRANSITION_STEPS = Object.freeze({ instant: 1, vertical: 10, wipe: 12, dissolve: 7 });
 
 function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
@@ -149,12 +150,14 @@ function frameTargets() {
       metricsName: "winticker-metrics.txt",
       stateName: "winticker-state.txt",
       frameName: (theme) => `winticker-frame-${theme}.png`,
+      tapeName: (theme) => `winticker-tape-${theme}.png`,
     },
     {
       directory: path.join(localData, "TickerPin"),
       metricsName: "deskband-metrics.txt",
       stateName: "deskband-state.txt",
       frameName: (theme) => `deskband-frame-${theme}.png`,
+      tapeName: (theme) => `deskband-tape-${theme}.png`,
     },
   ];
 }
@@ -225,7 +228,6 @@ function resetAnimation() {
     graphReveal: settings.graphMode === "animated" ? 0 : 1,
     pulseUntil: animation.pulseUntil || 0,
     activeTransition: settings.transition,
-    activeTransitionScope: settings.transitionScope,
     previewPending: false,
     previewTransition: null,
     previewDelayMs: 0,
@@ -257,7 +259,6 @@ function frameOptions() {
     pulse,
     mode: settings.displayMode,
     transition: animation.activeTransition,
-    transitionScope: animation.activeTransitionScope,
     graphMode: settings.graphMode,
     graphReveal: animation.graphReveal,
     tapeOffsetCells: animation.tapeOffsetCells,
@@ -265,12 +266,29 @@ function frameOptions() {
     separator: settings.separator,
     showTitle: settings.showTitle,
     showExtendedHours: settings.showExtendedHours,
-    matrixFont: settings.matrixFont,
     brightness: settings.brightness,
   };
 }
 
 async function renderFrame(job) {
+  if (job.mode === "tape") {
+    const { targets, tapeOffsetCells: _ignoredOffset, ...visualState } = job;
+    const signature = JSON.stringify(visualState);
+    if (signature === tapeRenderSignature) return;
+    const strip = buildTapeStrip(job);
+    const [stripImage, fallbackImage] = await Promise.all([
+      sharp(Buffer.from(strip.svg)).png().toBuffer(),
+      sharp(Buffer.from(renderAnimatedDeskBandSvg({ ...job, tapeOffsetCells: 0 }))).png().toBuffer(),
+    ]);
+    for (const target of targets) {
+      fs.mkdirSync(target.directory, { recursive: true });
+      writeFrameFile(path.join(target.directory, target.tapeName(job.theme)), stripImage);
+      writeFrameFile(path.join(target.directory, target.frameName(job.theme)), fallbackImage);
+    }
+    tapeRenderSignature = signature;
+    return;
+  }
+  tapeRenderSignature = null;
   const svg = renderAnimatedDeskBandSvg(job);
   const image = await sharp(Buffer.from(svg)).png().toBuffer();
   for (const target of job.targets) {
@@ -321,6 +339,10 @@ function writeDeskBandState(symbol, quote, error = null) {
     settings.showExtendedHours ? "1" : "0",
     series,
     settings.pauseOnHover ? "1" : "0",
+    settings.displayMode,
+    settings.scrollDirection,
+    settings.motionSpeed,
+    settings.brightness,
   ].map((value) => String(value).replace(/[\t\r\n]/g, " "));
   try {
     for (const target of frameTargets()) {
@@ -430,7 +452,8 @@ function advanceAnimation() {
   if (!items.length) return;
   let render = false;
   if (settings.displayMode === "tape") {
-    animation.tapeOffsetCells += 1;
+    // The DeskBand owns the high-frequency tape clock. Electron only republishes
+    // the strip when its content, theme, or exact native dimensions change.
     render = true;
   } else if (animation.inTransition) {
     animation.transitionStep += 1;
@@ -441,7 +464,7 @@ function advanceAnimation() {
       animation.inTransition = false;
       animation.transitionStep = 0;
       animation.holdRemainingMs = settings.holdSeconds * 1000;
-      animation.graphReveal = settings.graphMode === "animated" ? 0 : 1;
+      animation.graphReveal = 1;
       settleTransitionPreview(animation);
       currentIndex = items[animation.itemIndex]?.symbolIndex || 0;
       writeDeskBandState(currentSymbol(), quotes.get(currentSymbol()), quoteErrors.get(currentSymbol()));
@@ -470,14 +493,15 @@ function advanceAnimation() {
 
 function beginTransition(transition) {
   animation.activeTransition = transition;
-  animation.activeTransitionScope = settings.transitionScope;
   animation.transitionSteps = TRANSITION_STEPS[transition] || 1;
   animation.inTransition = true;
   animation.transitionStep = transition === "instant" ? animation.transitionSteps : 1;
 }
 
 function scheduleAnimation() {
-  const tickMs = MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
+  const tickMs = settings.displayMode === "tape"
+    ? NATIVE_TAPE_SYNC_MS
+    : MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
   animationTimer = setTimeout(() => {
     advanceAnimation();
     scheduleAnimation();

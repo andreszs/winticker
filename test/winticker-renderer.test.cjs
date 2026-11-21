@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fontFor, layoutTicker, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, fontFor, layoutTicker, matrixBlockCursor, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -16,11 +16,10 @@ const quote = {
   ],
 };
 
-test("uses Matrix Sans Screen by default and supports Matrix Sans Print", () => {
-  const screen = fontFor("screen");
-  const print = fontFor("print");
-  assert.notEqual(screen.tables.name.windows.fullName.en, print.tables.name.windows.fullName.en);
-  assert.equal(fontFor("unknown"), screen);
+test("uses Matrix Sans Screen as its only display font", () => {
+  const screen = fontFor();
+  assert.match(screen.tables.name.windows.fullName.en, /Matrix Sans Screen/);
+  assert.equal(fontFor(), screen);
 });
 
 test("renders an exact-size transparent Matrix Sans Screen frame", () => {
@@ -33,12 +32,10 @@ test("renders an exact-size transparent Matrix Sans Screen frame", () => {
   assert.doesNotMatch(svg, /<rect[^>]+fill="#[0-9a-f]+"[^>]+width="335"[^>]+height="40"/i);
 });
 
-test("changes the physical matrix dots with the selected font", () => {
-  const screen = renderDeskBandSvg({ quote, symbol: "AAPL", percent: "+1.25%", matrixFont: "screen" });
-  const print = renderDeskBandSvg({ quote, symbol: "AAPL", percent: "+1.25%", matrixFont: "print" });
+test("always renders square physical matrix dots", () => {
+  const screen = renderDeskBandSvg({ quote, symbol: "AAPL", percent: "+1.25%" });
   assert.match(screen, /<rect x="1" y="1" width="1" height="1"/);
-  assert.match(print, /<circle cx="1\.5" cy="1\.5" r="0\.5"/);
-  assert.notEqual(screen, print);
+  assert.doesNotMatch(screen, /<circle/);
 });
 
 test("fits the Bloomberg-style one-line ticker into the native surface", () => {
@@ -53,12 +50,27 @@ test("draws classic filled triangles from physical matrix dots", () => {
   const layout = { pitch: 4, activeDot: 3 };
   const up = matrixTriangle("up", 1, 20, layout, "#0f0", "screen");
   const down = matrixTriangle("down", 1, 20, layout, "#f00", "screen");
-  const neutral = matrixTriangle("neutral", 1, 20, layout, "#aaa", "print");
+  const neutral = matrixTriangle("neutral", 1, 20, layout, "#aaa", "screen");
   assert.equal((up.match(/<rect/g) || []).length, 9);
   assert.equal((down.match(/<rect/g) || []).length, 9);
-  assert.equal((neutral.match(/<circle/g) || []).length, 9);
+  assert.equal((neutral.match(/<rect/g) || []).length, 9);
   assert.notEqual(up, down);
   assert.doesNotMatch(`${up}${down}${neutral}`, /<polygon|<path/);
+});
+
+test("builds one transparent repeating strip for native continuous tape animation", () => {
+  const strip = buildTapeStrip({
+    height: 40,
+    items: [
+      { quote, symbol: "AAPL", metric: "1.25%" },
+      { quote: { ...quote, changePercent: -2 }, symbol: "MSFT", metric: "2.00%" },
+    ],
+  });
+  assert.equal(strip.height, 40);
+  assert.equal(strip.pitch, 4);
+  assert.equal(strip.width % strip.pitch, 0);
+  assert.match(strip.svg, new RegExp(`width="${strip.width}" height="40"`));
+  assert.doesNotMatch(strip.svg, /fill="#8e9aa8" opacity="0\.16"/);
 });
 
 test("shows percentage by default and can switch to current price", () => {
@@ -76,6 +88,109 @@ test("moves vertical transitions only by complete matrix rows", () => {
   assert.match(svg, /translate\(0 -20\)/);
   assert.match(svg, /translate\(0 20\)/);
   assert.doesNotMatch(svg, /translate\([^)]*\.[0-9]/);
+});
+
+test("positions an incoming quote at its final layout before the transition ends", () => {
+  const incoming = {
+    quote: { ...quote, symbol: "GOOGL", changePercent: -2.35 },
+    symbol: "GOOGL",
+    metric: "12.35%",
+  };
+  const transitionEnd = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "A", metric: "1.2%" },
+    next: incoming,
+    transition: "vertical",
+    progress: 1,
+    width: 335,
+    height: 40,
+  });
+  const settled = renderAnimatedDeskBandSvg({
+    current: incoming,
+    next: incoming,
+    transition: "vertical",
+    progress: 0,
+    width: 335,
+    height: 40,
+  });
+  assert.equal(transitionEnd, settled);
+});
+
+test("moves only the metric during a vertical transition within the same symbol", () => {
+  const items = [
+    { quote, symbol: "AAPL", metric: "1.25%" },
+    { quote, symbol: "AAPL", metric: "$105.00" },
+  ];
+  const svg = renderAnimatedDeskBandSvg({
+    items,
+    current: items[0],
+    next: items[1],
+    transition: "vertical",
+    progress: 0.5,
+    graphMode: "fixed",
+    width: 335,
+    height: 40,
+  });
+  const transition = svg.match(/<g id="metricTransition"[\s\S]*?<\/g><\/g>/)?.[0] || "";
+  assert.match(transition, /translate\(0 -20\)/);
+  assert.match(transition, /translate\(0 20\)/);
+  assert.doesNotMatch(transition, /<rect|#7192ad/);
+  assert.match(svg.slice(0, svg.indexOf('id="metricTransition"')), /#42d986/);
+});
+
+test("keeps the full-card vertical transition when the symbol changes", () => {
+  const svg = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "AAPL", metric: "1.25%" },
+    next: { quote: { ...quote, symbol: "MSFT" }, symbol: "MSFT", metric: "2.00%" },
+    transition: "vertical",
+    progress: 0.5,
+    graphMode: "fixed",
+  });
+  assert.doesNotMatch(svg, /id="metricTransition"/);
+  const outgoing = svg.match(/<g transform="translate\(0 -20\)">([\s\S]*?)<\/g><g transform=/)?.[1] || "";
+  assert.match(outgoing, /<rect/);
+});
+
+test("moves each mini graph with its complete rotating quote card", () => {
+  const nextQuote = {
+    ...quote,
+    symbol: "MSFT",
+    changePercent: -2,
+    series: quote.series.map((point) => ({ ...point, price: 210 - point.price })),
+  };
+  const svg = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "AAPL", metric: "1.25%" },
+    next: { quote: nextQuote, symbol: "MSFT", metric: "2.00%" },
+    transition: "vertical",
+    transitionScope: "quote",
+    graphMode: "fixed",
+    progress: 0.5,
+    width: 335,
+    height: 40,
+  });
+  const outgoing = svg.match(/<g transform="translate\(0 -20\)">([\s\S]*?)<\/g><g transform=/)?.[1] || "";
+  const incoming = svg.match(/<g transform="translate\(0 20\)">([\s\S]*?)<\/g><\/g>/)?.[1] || "";
+  assert.match(outgoing, /#42d986/);
+  assert.match(incoming, /#ff5f72/);
+  assert.match(outgoing, /x="1"/);
+  assert.match(incoming, /x="1"/);
+});
+
+test("draws a solid DOS-style matrix cursor at the column wipe boundary", () => {
+  const layout = { pitch: 4, activeDot: 3 };
+  const cursor = matrixBlockCursor(81, 20, layout, "#fff");
+  assert.match(cursor, /^<g id="wipeCursor">/);
+  assert.equal((cursor.match(/<rect/g) || []).length, 35);
+  assert.doesNotMatch(cursor, /<circle|<polygon|<path/);
+
+  const wipe = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "AAPL", metric: "1.25%" },
+    next: { quote: { ...quote, changePercent: -2 }, symbol: "MSFT", metric: "2.00%" },
+    transition: "wipe",
+    progress: 0.5,
+    graphMode: "fixed",
+  });
+  assert.match(wipe, /<g id="wipeCursor">/);
+  assert.ok(wipe.indexOf('id="wipeCursor"') > wipe.indexOf('clip-path="url(#newWipe)"'));
 });
 
 test("supports column wipe, cell dissolve and continuous tape without moving the background", () => {

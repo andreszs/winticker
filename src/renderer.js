@@ -21,13 +21,11 @@ const elements = {
   theme: document.querySelector("#theme"),
   showTitle: document.querySelector("#showTitle"),
   showExtendedHours: document.querySelector("#showExtendedHours"),
-  matrixFont: document.querySelector("#matrixFont"),
   displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"),
   motionSpeed: document.querySelector("#motionSpeed"),
   holdSeconds: document.querySelector("#holdSeconds"),
   scrollDirection: document.querySelector("#scrollDirection"),
-  transitionScope: document.querySelector("#transitionScope"),
   graphMode: document.querySelector("#graphMode"),
   metricSequence: document.querySelector("#metricSequence"),
   separator: document.querySelector("#separator"),
@@ -83,7 +81,6 @@ function updateSettingsAvailability() {
   const tape = elements.displayMode.value === "tape";
   elements.transition.disabled = tape;
   elements.holdSeconds.disabled = tape;
-  elements.transitionScope.disabled = tape;
   elements.scrollDirection.disabled = !tape;
   elements.separator.disabled = !tape;
   elements.graphMode.disabled = tape;
@@ -171,13 +168,11 @@ function renderSettings() {
   elements.showTitle.setAttribute("aria-checked", String(state.settings.showTitle));
   elements.showExtendedHours.classList.toggle("on", state.settings.showExtendedHours);
   elements.showExtendedHours.setAttribute("aria-checked", String(state.settings.showExtendedHours));
-  elements.matrixFont.value = state.settings.matrixFont;
   elements.displayMode.value = state.settings.displayMode;
   elements.transition.value = state.settings.transition;
   elements.motionSpeed.value = state.settings.motionSpeed;
   elements.holdSeconds.value = String(state.settings.holdSeconds);
   elements.scrollDirection.value = state.settings.scrollDirection;
-  elements.transitionScope.value = state.settings.transitionScope;
   elements.graphMode.value = state.settings.graphMode;
   elements.metricSequence.value = state.settings.metricSequence;
   elements.separator.value = state.settings.separator;
@@ -199,14 +194,12 @@ function settingsPayload(symbols) {
     theme: elements.theme.value,
     showTitle: elements.showTitle.classList.contains("on"),
     showExtendedHours: elements.showExtendedHours.classList.contains("on"),
-    matrixFont: elements.matrixFont.value,
     showPercentage: elements.metricSequence.value !== "price",
     displayMode: elements.displayMode.value,
     transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value,
     holdSeconds: Number(elements.holdSeconds.value),
     scrollDirection: elements.scrollDirection.value,
-    transitionScope: elements.transitionScope.value,
     graphMode: elements.graphMode.value,
     metricSequence: elements.metricSequence.value,
     separator: elements.separator.value,
@@ -296,11 +289,9 @@ document.addEventListener("keydown", (event) => {
   elements.motionSpeed,
   elements.holdSeconds,
   elements.scrollDirection,
-  elements.transitionScope,
   elements.graphMode,
   elements.metricSequence,
   elements.separator,
-  elements.matrixFont,
   elements.brightness,
 ].forEach((control) => control.addEventListener("change", saveModalSettings));
 elements.displayMode.addEventListener("change", () => {

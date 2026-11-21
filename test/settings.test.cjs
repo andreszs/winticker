@@ -44,10 +44,7 @@ test("includes extended hours by default and allows disabling them", () => {
   assert.equal(normalizeSettings({ showExtendedHours: false }).showExtendedHours, false);
 });
 
-test("uses Matrix Sans Screen and percentage change by default", () => {
-  assert.equal(normalizeSettings({}).matrixFont, "screen");
-  assert.equal(normalizeSettings({ matrixFont: "print" }).matrixFont, "print");
-  assert.equal(normalizeSettings({ matrixFont: "unknown" }).matrixFont, "screen");
+test("uses percentage change by default", () => {
   assert.equal(normalizeSettings({}).showPercentage, true);
   assert.equal(normalizeSettings({ showPercentage: false }).showPercentage, false);
 });
@@ -58,7 +55,6 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(defaults.transition, "vertical");
   assert.equal(defaults.motionSpeed, "classic");
   assert.equal(defaults.holdSeconds, 5);
-  assert.equal(defaults.transitionScope, "quote");
   assert.equal(defaults.graphMode, "fixed");
   assert.equal(defaults.metricSequence, "percent");
   assert.equal(defaults.separator, "diamond");
@@ -68,7 +64,7 @@ test("normalizes genuine matrix motion and content options", () => {
 
   const customized = normalizeSettings({
     displayMode: "tape", transition: "dissolve", motionSpeed: "fast", holdSeconds: 8,
-    scrollDirection: "right", transitionScope: "all", graphMode: "animated",
+    scrollDirection: "right", graphMode: "animated",
     metricSequence: "market-details", separator: "bar", pauseOnHover: false,
     pulseOnUpdate: false, brightness: "bright",
   });
@@ -77,7 +73,6 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(customized.motionSpeed, "fast");
   assert.equal(customized.holdSeconds, 8);
   assert.equal(customized.scrollDirection, "right");
-  assert.equal(customized.transitionScope, "all");
   assert.equal(customized.graphMode, "animated");
   assert.equal(customized.metricSequence, "market-details");
   assert.equal(customized.separator, "bar");
