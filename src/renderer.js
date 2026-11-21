@@ -1,6 +1,6 @@
 const state = {
   settings: null, quotes: new Map(), instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
-  refreshing: false, dirty: false, settingsSaving: false,
+  refreshing: false, dirty: false, settingsSaving: false, appVersion: null, updateStatus: null,
   picker: { items: [], selected: new Map(), filter: "all", query: "", loading: false, replaceRow: null, returnFocus: null, requestId: 0 },
 };
 
@@ -21,7 +21,8 @@ const elements = {
   holdSeconds: document.querySelector("#holdSeconds"), scrollDirection: document.querySelector("#scrollDirection"),
   companionDisplay: document.querySelector("#companionDisplay"), previewMarketStates: document.querySelector("#previewMarketStates"), graphMode: document.querySelector("#graphMode"), metricSequence: document.querySelector("#metricSequence"),
   pauseOnHover: document.querySelector("#pauseOnHover"), pulseOnUpdate: document.querySelector("#pulseOnUpdate"), brightness: document.querySelector("#brightness"),
-  statusBadge: document.querySelector("#statusBadge"), lastUpdated: document.querySelector("#lastUpdated"), toast: document.querySelector("#toast"),
+  statusBadge: document.querySelector("#statusBadge"), footerStatus: document.querySelector("#footerStatus"), footerStatusIndicator: document.querySelector("#footerStatusIndicator"),
+  lastUpdated: document.querySelector("#lastUpdated"), updateDownload: document.querySelector("#updateDownload"), appVersion: document.querySelector("#appVersion"), repositoryLink: document.querySelector("#repositoryLink"), toast: document.querySelector("#toast"),
 };
 
 let toastTimer = null;
@@ -296,23 +297,68 @@ function renderStatus(errors = 0) {
   renderRefreshTiming();
 }
 
+function footerStatusIcon(kind) {
+  if (kind === "idle") return `<span class="status-ready-dot"></span>`;
+  const paths = {
+    busy: "M6 2v6l4 4-4 4v6h12v-6l-4-4 4-4V2H6Zm10 14.5V20H8v-3.5l4-4 4 4ZM12 11 8 7.5V4h8v3.5L12 11Z",
+    success: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9Z",
+    error: "M11 15h2v2h-2v-2Zm0-8h2v6h-2V7Zm1-5a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z",
+    update: "M17 18.5H7V17h10v1.5ZM12 3v9.17l3.59-3.58L17 10l-5 5-5-5 1.41-1.41L11 12.17V3h1Z",
+  };
+  return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[kind] || paths.error}"/></svg>`;
+}
+
+function renderFooterMessage(kind, message, releaseUrl = null) {
+  elements.footerStatus.className = `status-message ${kind}`;
+  elements.footerStatusIndicator.innerHTML = footerStatusIcon(kind);
+  elements.lastUpdated.textContent = message;
+  elements.updateDownload.hidden = !(kind === "update" && releaseUrl);
+  elements.updateDownload.dataset.url = releaseUrl || "";
+}
+
 function renderRefreshTiming() {
+  if (state.updateStatus) {
+    renderFooterMessage(state.updateStatus.kind, state.updateStatus.message, state.updateStatus.releaseUrl);
+    return;
+  }
   const updated = state.lastUpdated
     ? `Updated ${new Date(state.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
     : "Waiting for first update";
   if (state.refreshing) {
-    elements.lastUpdated.textContent = `${updated} · Refreshing now…`;
+    renderFooterMessage("busy", `${updated} · Refreshing now…`);
     return;
   }
   const target = Number(state.nextRefreshAt);
   if (!Number.isFinite(target)) {
-    elements.lastUpdated.textContent = updated;
+    renderFooterMessage("idle", `Market data from Yahoo Finance · ${updated}`);
     return;
   }
   const totalSeconds = Math.max(0, Math.ceil((target - Date.now()) / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = String(totalSeconds % 60).padStart(2, "0");
-  elements.lastUpdated.textContent = `${updated} · Next refresh in ${minutes}:${seconds}`;
+  renderFooterMessage("idle", `Market data from Yahoo Finance · ${updated} · Next refresh in ${minutes}:${seconds}`);
+}
+
+async function checkForUpdates() {
+  if (!state.appVersion || elements.appVersion.disabled) return;
+  state.updateStatus = { kind: "busy", message: "Checking for updates…", releaseUrl: null };
+  elements.appVersion.disabled = true;
+  renderRefreshTiming();
+  try {
+    const result = await window.winTicker.checkForUpdates();
+    if (result.status === "available") {
+      state.updateStatus = { kind: "update", message: `Version ${result.latestVersion} is available.`, releaseUrl: result.releaseUrl };
+    } else if (result.status === "current") {
+      state.updateStatus = { kind: "success", message: "WinTicker is up to date.", releaseUrl: null };
+    } else {
+      state.updateStatus = { kind: "error", message: "Could not check whether a newer version is available.", releaseUrl: null };
+    }
+  } catch {
+    state.updateStatus = { kind: "error", message: "Could not check whether a newer version is available.", releaseUrl: null };
+  } finally {
+    elements.appVersion.disabled = false;
+    renderRefreshTiming();
+  }
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
@@ -377,8 +423,23 @@ elements.saveButton.addEventListener("click", async () => {
 });
 
 elements.closeButton.addEventListener("click", () => window.winTicker.hideWindow());
+elements.appVersion.addEventListener("click", checkForUpdates);
+elements.updateDownload.addEventListener("click", () => {
+  const url = elements.updateDownload.dataset.url;
+  if (url) void window.winTicker.openExternal(url);
+});
+elements.repositoryLink.addEventListener("click", (event) => {
+  event.preventDefault();
+  void window.winTicker.openExternal(event.currentTarget.href);
+});
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (elements.theme.value === "system") applyTheme("system"); });
 window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
 window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; state.nextRefreshAt = status.nextRefreshAt; renderStatus(status.errors || 0); });
 window.winTicker.bootstrap().then((snapshot) => { applySnapshot(snapshot); setDirty(false); }).catch((error) => showToast(error.message || String(error), "error"));
+window.winTicker.getAppVersion().then((version) => {
+  state.appVersion = version;
+  elements.appVersion.textContent = `v${version}`;
+  elements.appVersion.title = `Check for updates (installed version ${version})`;
+  elements.appVersion.disabled = false;
+}).catch(() => { elements.appVersion.title = "Application version unavailable"; });
 setInterval(renderRefreshTiming, 1000);

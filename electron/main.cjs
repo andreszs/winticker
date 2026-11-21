@@ -25,6 +25,7 @@ const {
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
 const { buildLoginItemSettings, shouldStartHidden } = require("../lib/startup.cjs");
 const { appIconDataUrl } = require("../lib/app-icon.cjs");
+const { checkForUpdates } = require("./update-service.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
 
@@ -603,6 +604,13 @@ function applyLoginSetting() {
 }
 
 function registerIpc() {
+  ipcMain.handle("app:get-version", () => app.getVersion());
+  ipcMain.handle("app:check-for-updates", () => checkForUpdates(app.getVersion()));
+  ipcMain.handle("app:open-external", async (_event, rawUrl) => {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "https:" || url.hostname !== "github.com") throw new Error("This link is not allowed.");
+    await shell.openExternal(url.toString());
+  });
   ipcMain.handle("app:bootstrap", () => snapshot());
   ipcMain.handle("quotes:refresh", () => refreshQuotes({ force: true }));
   ipcMain.handle("instruments:search", (_event, query) => searchYahooInstruments(query));

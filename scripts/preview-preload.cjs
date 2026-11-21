@@ -46,6 +46,9 @@ const sampleInstruments = [
 ];
 
 contextBridge.exposeInMainWorld("winTicker", {
+  getAppVersion: async () => "0.1.0",
+  checkForUpdates: async () => ({ status: "current", currentVersion: "0.1.0", latestVersion: "0.1.0", releaseUrl: "https://github.com/andreszs/winticker/releases", message: "WinTicker is up to date." }),
+  openExternal: async () => undefined,
   bootstrap: async () => sample,
   saveSettings: async () => sample,
   refreshQuotes: async () => sample,

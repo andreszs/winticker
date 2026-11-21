@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("winTicker", {
+  getAppVersion: () => ipcRenderer.invoke("app:get-version"),
+  checkForUpdates: () => ipcRenderer.invoke("app:check-for-updates"),
+  openExternal: (url) => ipcRenderer.invoke("app:open-external", url),
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   refreshQuotes: () => ipcRenderer.invoke("quotes:refresh"),
