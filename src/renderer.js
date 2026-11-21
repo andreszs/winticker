@@ -75,7 +75,7 @@ function updateSettingsAvailability() {
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
   elements.companionDisplay.disabled = false;
   elements.previewMarketStates.disabled = elements.companionDisplay.value !== "market-status";
-  elements.graphMode.disabled = tape || elements.companionDisplay.value !== "price-chart";
+  elements.graphMode.disabled = elements.companionDisplay.value !== "price-chart";
 }
 
 function openSettings() {

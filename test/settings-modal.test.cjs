@@ -18,6 +18,9 @@ test("opens settings from an ADB Device Suite-style gear button", () => {
   }
   assert.doesNotMatch(html, /Tape separator|id="separator"/);
   assert.doesNotMatch(renderer, /elements\.separator/);
+  assert.match(html, /<option value="none">None<\/option>/);
+  assert.doesNotMatch(html, /<option value="hidden">Hidden<\/option>/);
+  assert.match(renderer, /elements\.graphMode\.disabled = elements\.companionDisplay\.value !== "price-chart"/);
 });
 
 test("matches the reference modal geometry and backdrop treatment", () => {

@@ -83,4 +83,10 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(customized.pauseOnHover, false);
   assert.equal(customized.pulseOnUpdate, false);
   assert.equal(customized.brightness, "bright");
+
+  const withoutCompanion = normalizeSettings({ companionDisplay: "none", graphMode: "fixed" });
+  assert.equal(withoutCompanion.companionDisplay, "none");
+  const migratedHiddenChart = normalizeSettings({ companionDisplay: "price-chart", graphMode: "hidden" });
+  assert.equal(migratedHiddenChart.companionDisplay, "none");
+  assert.equal(migratedHiddenChart.graphMode, "fixed");
 });

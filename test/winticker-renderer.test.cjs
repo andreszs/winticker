@@ -350,15 +350,37 @@ test("supports column wipe, cell dissolve and continuous tape without moving the
   for (const svg of [wipe, dissolve, tape]) assert.match(svg, /<rect x="1" y="1" width="1" height="1"/);
 });
 
-test("continuous tape never renders a chart even when one is requested", () => {
-  const tape = renderAnimatedDeskBandSvg({
+test("continuous tape respects price chart and no-companion selections", () => {
+  const tapeWithChart = renderAnimatedDeskBandSvg({
     mode: "tape",
+    companionDisplay: "price-chart",
     graphMode: "animated",
+    graphReveal: 1,
     items: [{ quote, symbol: "AAPL", metric: "1.25%" }],
     tapeOffsetCells: 2,
   });
-  assert.match(tape, /<clipPath id="textClip"><rect x="1"/);
-  assert.doesNotMatch(tape, /#7192ad/);
+  const tapeWithoutCompanion = renderAnimatedDeskBandSvg({
+    mode: "tape",
+    companionDisplay: "none",
+    items: [{ quote: { ...quote, marketState: "REGULAR", instrumentType: "EQUITY" }, symbol: "AAPL", metric: "1.25%" }],
+  });
+  const stripWithChart = buildTapeStrip({
+    companionDisplay: "price-chart",
+    graphMode: "fixed",
+    items: [{ quote, symbol: "AAPL", metric: "1.25%" }],
+  });
+  assert.match(tapeWithChart, /#7192ad/);
+  assert.match(stripWithChart.svg, /#7192ad/);
+  assert.doesNotMatch(tapeWithoutCompanion, /#7192ad|market-status-indicator/);
+});
+
+test("rotating cards reserve no companion space when none is selected", () => {
+  const noCompanion = renderAnimatedDeskBandSvg({
+    companionDisplay: "none",
+    current: { quote: { ...quote, marketState: "REGULAR", instrumentType: "EQUITY" }, symbol: "AAPL", metric: "1.25%" },
+  });
+  assert.doesNotMatch(noCompanion, /#7192ad|market-status-indicator/);
+  assert.match(noCompanion, /<clipPath id="textClip"><rect x="1"/);
 });
 
 test("uses discrete brightness levels", () => {
