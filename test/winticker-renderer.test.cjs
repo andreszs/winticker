@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const sharp = require("sharp");
 const { buildTapeStrip, fontFor, isAlwaysOpenInstrument, layoutTicker, marketStatusState, matrixBlockCursor, matrixMarketStatus, matrixTriangle, quoteWithMarketStatePreview, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 
 const quote = {
@@ -31,6 +32,27 @@ test("renders an exact-size transparent Matrix Sans Screen frame", () => {
   assert.doesNotMatch(svg, /<polygon/);
   assert.match(svg, /#42d986/);
   assert.doesNotMatch(svg, /<rect[^>]+fill="#[0-9a-f]+"[^>]+width="335"[^>]+height="40"/i);
+});
+
+test("adds an eight-neighbor color halo without softening active dots or the background", async () => {
+  const regularSvg = renderDeskBandSvg({
+    quote: { ...quote, marketState: "REGULAR", instrumentType: "EQUITY" },
+    symbol: "NVDA", price: "$125.53", showPercentage: false, width: 289, height: 28,
+  });
+  assert.match(regularSvg, /<feConvolveMatrix[^>]+kernelMatrix="0\.18 0\.18 0\.18 0\.18 0 0\.18 0\.18 0\.18 0\.18"/);
+  const regular = await sharp(Buffer.from(regularSvg)).raw().toBuffer({ resolveWithObject: true });
+  const pixel = ({ data, info }, x, y) => [...data.slice((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+  assert.deepEqual(pixel(regular, 11, 11), [120, 228, 199, 255]);
+  assert.deepEqual(pixel(regular, 10, 11), [121, 227, 199, 46]);
+  assert.deepEqual(pixel(regular, 8, 10), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(regular, 1, 1), [140, 153, 165, 40]);
+
+  const sunsetSvg = renderDeskBandSvg({
+    quote: { ...quote, marketState: "POST", instrumentType: "EQUITY" },
+    symbol: "NVDA", price: "$125.53", showPercentage: false, width: 289, height: 28,
+  });
+  const sunset = await sharp(Buffer.from(sunsetSvg)).raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual(pixel(sunset, 9, 14), [227, 83, 88, 92]);
 });
 
 test("always renders square physical matrix dots", () => {
@@ -79,7 +101,7 @@ test("moves the status icon and quote left enough to fit the full Reliance price
   assert.ok(layout.total <= layout.width);
 });
 
-test("aligns every lit pixel with the inactive background matrix", () => {
+test("aligns every sharp source dot with the inactive background matrix", () => {
   const alignedQuote = { ...quote, changePercent: 0, marketState: "PRE", instrumentType: "EQUITY" };
   const svg = renderDeskBandSvg({
     quote: alignedQuote,
