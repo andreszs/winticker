@@ -26,7 +26,8 @@ test("renders an exact-size transparent Matrix Sans Screen frame", () => {
   const svg = renderDeskBandSvg({ quote, symbol: "AAPL", price: "$105.00", percent: "+1.25%", theme: "dark", width: 335, height: 40 });
   assert.match(svg, /width="335" height="40"/);
   assert.match(svg, /shape-rendering="geometricPrecision"/);
-  assert.match(svg, /<path d=/);
+  assert.doesNotMatch(svg, /<path d=/);
+  assert.match(svg, /<rect[^>]+width="3" height="3"[^>]+fill="#42d986"/);
   assert.doesNotMatch(svg, /<polygon/);
   assert.match(svg, /#42d986/);
   assert.doesNotMatch(svg, /<rect[^>]+fill="#[0-9a-f]+"[^>]+width="335"[^>]+height="40"/i);
@@ -42,8 +43,25 @@ test("fits the Bloomberg-style one-line ticker into the native surface", () => {
   const font = fontFor("screen");
   const layout = layoutTicker(335, 40, font, "GOOGL", "2.02%");
   assert.equal(layout.pitch, 4);
-  assert.ok(layout.fontSize >= 20);
+  assert.equal(layout.fontSize, 40);
   assert.ok(layout.total <= 335);
+});
+
+test("uses large physical text dots and a crisp compact grid only when width requires it", () => {
+  const font = fontFor();
+  const wide = layoutTicker(335, 40, font, "NVDA", "$125.53", "fixed", { fixedCompanionWidth: true });
+  const compact = layoutTicker(261, 40, font, "NVDA", "$125.53", "fixed", { fixedCompanionWidth: true });
+  assert.equal(wide.fontSize, 40);
+  assert.equal(compact.fontSize, 35);
+  assert.ok(wide.total <= 335);
+  assert.ok(compact.total <= 261);
+
+  const quoteWithState = { ...quote, marketState: "CLOSED", instrumentType: "EQUITY" };
+  const wideSvg = renderDeskBandSvg({ quote: quoteWithState, symbol: "NVDA", price: "$125.53", showPercentage: false, width: 335 });
+  const compactSvg = renderDeskBandSvg({ quote: quoteWithState, symbol: "NVDA", price: "$125.53", showPercentage: false, width: 261 });
+  assert.match(wideSvg, /width="3" height="3" fill="#f4f7fb"/);
+  assert.match(compactSvg, /width="2" height="2" fill="#f4f7fb"/);
+  assert.doesNotMatch(`${wideSvg}${compactSvg}`, /<path d=/);
 });
 
 test("draws classic filled triangles from physical matrix dots", () => {
@@ -178,7 +196,8 @@ test("moves only the metric during a vertical transition within the same symbol"
   const transition = svg.match(/<g id="metricTransition"[\s\S]*?<\/g><\/g>/)?.[0] || "";
   assert.match(transition, /translate\(0 -20\)/);
   assert.match(transition, /translate\(0 20\)/);
-  assert.doesNotMatch(transition, /<rect|#7192ad/);
+  assert.doesNotMatch(transition, /#7192ad/);
+  assert.match(transition, /<rect[^>]+width="3" height="3"/);
   assert.match(svg.slice(0, svg.indexOf('id="metricTransition"')), /#42d986/);
 });
 
