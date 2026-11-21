@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { downsampleSeries, parseYahooQuote } = require("../lib/quote-service.cjs");
+const { downsampleSeries, fetchQuotes, parseYahooQuote } = require("../lib/quote-service.cjs");
 
 test("parses a Yahoo chart response and calculates daily change", () => {
   const quote = parseYahooQuote("AAPL", {
@@ -70,4 +70,17 @@ test("downsamples long series while retaining the first and last points", () => 
   assert.equal(result.length, 20);
   assert.deepEqual(result[0], points[0]);
   assert.deepEqual(result.at(-1), points.at(-1));
+});
+
+test("preserves HTTP status and Retry-After metadata for scheduling", async () => {
+  const [result] = await fetchQuotes(["AAPL"], {
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: (name) => name === "retry-after" ? "120" : null },
+    }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 429);
+  assert.equal(result.retryAfterMs, 120_000);
 });

@@ -18,10 +18,21 @@ test("allows common Yahoo Finance symbol characters", () => {
 });
 
 test("rejects unsupported intervals and themes", () => {
-  const settings = normalizeSettings({ rotationSeconds: 7, refreshMinutes: 2, theme: "neon" });
+  const settings = normalizeSettings({ rotationSeconds: 7, refreshMinutes: 4, theme: "neon" });
   assert.equal(settings.rotationSeconds, DEFAULT_SETTINGS.rotationSeconds);
   assert.equal(settings.refreshMinutes, DEFAULT_SETTINGS.refreshMinutes);
   assert.equal(settings.theme, DEFAULT_SETTINGS.theme);
+});
+
+test("allows only practical one-to-ten-minute refresh intervals", () => {
+  assert.deepEqual([1, 2, 3, 5, 10].map((refreshMinutes) => normalizeSettings({ refreshMinutes }).refreshMinutes), [1, 2, 3, 5, 10]);
+  assert.equal(normalizeSettings({ refreshMinutes: 15 }).refreshMinutes, DEFAULT_SETTINGS.refreshMinutes);
+  assert.equal(normalizeSettings({ refreshMinutes: 30 }).refreshMinutes, DEFAULT_SETTINGS.refreshMinutes);
+});
+
+test("never keeps more than ten monitored symbols", () => {
+  const symbols = Array.from({ length: 12 }, (_, index) => `SYM${index}`);
+  assert.equal(normalizeSettings({ symbols }).symbols.length, 10);
 });
 
 test("uses five seconds unless a supported hold time is selected", () => {

@@ -1,6 +1,7 @@
 const state = {
-  settings: null, quotes: new Map(), instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
+  settings: null, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
   refreshing: false, dirty: false, settingsSaving: false, appVersion: null, updateStatus: null,
+  alertEditor: { symbol: null, editingId: null, returnFocus: null },
   picker: { items: [], selected: new Map(), filter: "all", query: "", loading: false, replaceRow: null, returnFocus: null, requestId: 0 },
 };
 
@@ -11,10 +12,15 @@ const elements = {
   instrumentFilters: document.querySelector("#instrumentFilters"), instrumentListTitle: document.querySelector("#instrumentListTitle"),
   instrumentSearchStatus: document.querySelector("#instrumentSearchStatus"), instrumentResults: document.querySelector("#instrumentResults"),
   instrumentSelectionSummary: document.querySelector("#instrumentSelectionSummary"), instrumentConfirmButton: document.querySelector("#instrumentConfirmButton"),
+  alertModal: document.querySelector("#alertModal"), alertTitle: document.querySelector("#alertTitle"), alertCurrent: document.querySelector("#alertCurrent"),
+  alertCloseButton: document.querySelector("#alertCloseButton"), alertType: document.querySelector("#alertType"), alertThreshold: document.querySelector("#alertThreshold"),
+  alertValuePrefix: document.querySelector("#alertValuePrefix"), alertValueSuffix: document.querySelector("#alertValueSuffix"), alertHint: document.querySelector("#alertHint"),
+  alertSaveButton: document.querySelector("#alertSaveButton"), alertCancelEditButton: document.querySelector("#alertCancelEditButton"),
+  alertList: document.querySelector("#alertList"), alertCount: document.querySelector("#alertCount"), alertPollNote: document.querySelector("#alertPollNote"),
   refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
   saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
-  refreshMinutes: document.querySelector("#refreshMinutes"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  refreshMinutes: document.querySelector("#refreshMinutes"), refreshLoadHint: document.querySelector("#refreshLoadHint"), launchAtLogin: document.querySelector("#launchAtLogin"),
   theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"),
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
@@ -58,6 +64,29 @@ function percentText(quote) {
   return `${quote.changePercent >= 0 ? "+" : ""}${quote.changePercent.toFixed(2)}% today`;
 }
 
+function failureLabel(failure) {
+  return failure?.errorStatus ? `HTTP ${failure.errorStatus}` : failure?.error || "Data error";
+}
+
+function failureDetail(failure) {
+  if (!failure) return "";
+  const remaining = Math.max(0, Number(failure.retryAt) - Date.now());
+  const totalSeconds = Math.ceil(remaining / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${failureLabel(failure)} · retry in ${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function renderFailureCountdowns() {
+  [...elements.watchlist.children].forEach((row) => {
+    const failure = state.quoteFailures.get(row.dataset.symbol);
+    if (!failure) return;
+    const detail = row.querySelector(".quote-preview span");
+    detail.textContent = failureDetail(failure);
+    detail.title = failure.error || failureLabel(failure);
+  });
+}
+
 function setDirty(dirty = true) {
   state.dirty = dirty;
   elements.saveButton.textContent = dirty ? "Save changes" : "Saved";
@@ -79,6 +108,15 @@ function updateSettingsAvailability() {
   elements.graphMode.disabled = elements.companionDisplay.value !== "price-chart";
 }
 
+function updateRefreshLoadHint() {
+  if (!state.settings) return;
+  const symbolCount = currentSymbols().length || state.settings.symbols.length;
+  const minutes = Math.max(1, Number(elements.refreshMinutes.value) || state.settings.refreshMinutes);
+  const requestsPerMinute = symbolCount / minutes;
+  const recommendation = minutes === 1 && symbolCount > 5 ? " · 2 minutes recommended for 6–10 symbols" : "";
+  elements.refreshLoadHint.textContent = `${symbolCount} symbols · about ${requestsPerMinute.toLocaleString("en-US", { maximumFractionDigits: 1 })} Yahoo requests/min${recommendation}`;
+}
+
 function openSettings() {
   if (!state.settings) return;
   renderSettings(); elements.settingsModal.hidden = false;
@@ -93,6 +131,7 @@ function closeSettings() {
 function currentSymbols() { return [...elements.watchlist.children].map((row) => row.dataset.symbol).filter(Boolean); }
 function removeIcon() { return `<svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12Zm2-10h8v10H8V9Zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5Z"/></svg>`; }
 function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="3.2"/></svg>`; }
+function bellIcon() { return `<svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>`; }
 function instrumentName(symbol) { return state.quotes.get(symbol)?.shortName || state.instrumentMetadata.get(symbol)?.name || symbol; }
 
 function moveRowWithKeyboard(row, direction) {
@@ -117,14 +156,19 @@ function finishRowDrag() {
 
 function createStockRow(symbol, index) {
   const quote = state.quotes.get(symbol);
+  const failure = state.quoteFailures.get(symbol);
+  const symbolAlerts = state.alerts.filter((alert) => alert.symbol === symbol);
+  const activeAlert = symbolAlerts.some((alert) => alert.status === "triggered");
   const row = document.createElement("div");
-  row.className = "stock-row"; row.dataset.symbol = symbol;
+  row.className = `stock-row${activeAlert ? " alert-active" : ""}${failure ? " quote-error" : ""}`; row.dataset.symbol = symbol;
   row.innerHTML = `
     <button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}"><span class="stock-index">${String(index + 1).padStart(2, "0")}</span>${gripIcon()}</button>
     <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>SYMBOL · CLICK TO CHANGE</span><strong>${escapeHtml(symbol)}</strong></button></div>
-    <div class="quote-preview"><strong>${quote ? escapeHtml(priceText(quote)) : "Waiting for quote"}</strong><span class="${quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${escapeHtml(instrumentName(symbol))}">${quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
+    <div class="quote-preview"><strong>${quote ? escapeHtml(priceText(quote)) : failure ? "Quote unavailable" : "Waiting for quote"}</strong><span class="${failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${escapeHtml(failure?.error || instrumentName(symbol))}">${failure ? escapeHtml(failureDetail(failure)) : quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
+    <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
     <button class="remove-button" type="button" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button>`;
   row.querySelector(".symbol-button").addEventListener("click", (event) => openInstrumentPicker(row, event.currentTarget));
+  row.querySelector(".alert-button").addEventListener("click", (event) => openAlertModal(symbol, event.currentTarget));
   const handle = row.querySelector(".drag-handle");
   handle.addEventListener("dragstart", (event) => {
     draggedRow = row; dragStartOrder = currentSymbols().join("\0"); row.classList.add("dragging");
@@ -162,10 +206,137 @@ function updateAddAvailability() {
   elements.addSymbolButton.disabled = symbols.length >= 10;
   const sorted = [...symbols].sort((left, right) => left.localeCompare(right, "en", { sensitivity: "base", numeric: true }));
   elements.sortSymbolsButton.disabled = symbols.length < 2 || symbols.every((symbol, index) => symbol === sorted[index]);
+  updateRefreshLoadHint();
 }
 function renderWatchlist() {
   const symbols = state.settings?.symbols || [];
   elements.watchlist.replaceChildren(...symbols.map(createStockRow)); updateAddAvailability();
+}
+
+function alertTypeText(type, threshold) {
+  const value = Number(threshold).toLocaleString("en-US", { maximumFractionDigits: 4 });
+  if (type === "price-above") return `Price ≥ ${value}`;
+  if (type === "price-below") return `Price ≤ ${value}`;
+  if (type === "percent-above") return `Daily change ≥ +${value}%`;
+  return `Daily change ≤ -${value}%`;
+}
+
+function alertStatusText(status) {
+  return ({ armed: "Armed", triggered: "Triggered", resolved: "Completed", acknowledged: "Acknowledged", disabled: "Disabled" })[status] || status;
+}
+
+function updateAlertEditor() {
+  const percent = elements.alertType.value.startsWith("percent");
+  const quote = state.quotes.get(state.alertEditor.symbol);
+  elements.alertValuePrefix.textContent = percent ? "" : quote?.currency === "USD" ? "$" : `${quote?.currency || ""} `;
+  elements.alertValueSuffix.textContent = percent ? "%" : "";
+  elements.alertHint.textContent = "Fires once on a future crossing, then remains saved until you rearm it.";
+}
+
+function resetAlertEditor() {
+  state.alertEditor.editingId = null;
+  elements.alertType.value = "price-above";
+  elements.alertThreshold.value = "";
+  elements.alertSaveButton.textContent = "Create alert";
+  elements.alertCancelEditButton.hidden = true;
+  updateAlertEditor();
+}
+
+function refreshAlertDecorations() {
+  [...elements.watchlist.children].forEach((row) => {
+    const symbolAlerts = state.alerts.filter((alert) => alert.symbol === row.dataset.symbol);
+    const active = symbolAlerts.some((alert) => alert.status === "triggered");
+    row.classList.toggle("alert-active", active);
+    const button = row.querySelector(".alert-button");
+    button.classList.toggle("configured", symbolAlerts.length > 0);
+    button.classList.toggle("active", active);
+    button.innerHTML = `${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}`;
+  });
+}
+
+function renderAlertList() {
+  const symbolAlerts = state.alerts.filter((alert) => alert.symbol === state.alertEditor.symbol);
+  elements.alertCount.textContent = `${symbolAlerts.length} alert${symbolAlerts.length === 1 ? "" : "s"}`;
+  elements.alertPollNote.textContent = `Evaluated with every quote refresh · current interval ${state.settings.refreshMinutes} min.`;
+  if (!symbolAlerts.length) {
+    elements.alertList.innerHTML = '<div class="alert-empty">No alerts configured for this instrument.</div>';
+    return;
+  }
+  elements.alertList.innerHTML = symbolAlerts.map((alert) => {
+    const primaryAction = alert.status === "armed" ? "Disable" : alert.status === "triggered" ? "Acknowledge" : "Rearm";
+    const primaryStatus = alert.status === "armed" ? "disabled" : alert.status === "triggered" ? "acknowledged" : "armed";
+    return `<div class="alert-item${alert.status === "triggered" ? " triggered" : ""}" data-id="${escapeHtml(alert.id)}">
+      <div><strong>${escapeHtml(alertTypeText(alert.type, alert.threshold))}</strong><span class="alert-status ${escapeHtml(alert.status)}">${escapeHtml(alertStatusText(alert.status))}</span></div>
+      <div class="alert-item-actions">
+        <button type="button" data-action="edit">Edit</button>
+        <button type="button" data-action="status" data-status="${primaryStatus}">${primaryAction}</button>
+        <button type="button" data-action="delete">Delete</button>
+      </div>
+    </div>`;
+  }).join("");
+  elements.alertList.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => {
+    const item = button.closest(".alert-item");
+    const alert = state.alerts.find((candidate) => candidate.id === item.dataset.id);
+    if (!alert) return;
+    if (button.dataset.action === "edit") {
+      state.alertEditor.editingId = alert.id;
+      elements.alertType.value = alert.type;
+      elements.alertThreshold.value = alert.threshold;
+      elements.alertSaveButton.textContent = "Save alert";
+      elements.alertCancelEditButton.hidden = false;
+      updateAlertEditor(); elements.alertThreshold.focus(); elements.alertThreshold.select();
+    } else if (button.dataset.action === "status") {
+      void setAlertStatus(alert.id, button.dataset.status);
+    } else if (button.dataset.action === "delete" && confirm(`Delete this ${alert.symbol} alert?`)) {
+      void deleteAlert(alert.id);
+    }
+  }));
+}
+
+function openAlertModal(symbol, returnFocus) {
+  if (!state.settings.symbols.includes(symbol)) return showToast("Save this instrument before creating an alert.", "error");
+  if (!state.quotes.has(symbol)) return showToast("Wait for a valid quote before creating an alert.", "error");
+  state.alertEditor.symbol = symbol; state.alertEditor.returnFocus = returnFocus;
+  const quote = state.quotes.get(symbol);
+  elements.alertTitle.textContent = `${symbol} alerts`;
+  elements.alertCurrent.textContent = `${priceText(quote)} · ${percentText(quote)}`;
+  elements.alertModal.hidden = false;
+  resetAlertEditor(); renderAlertList(); elements.alertType.focus();
+}
+
+function closeAlertModal() {
+  elements.alertModal.hidden = true;
+  state.alertEditor.returnFocus?.focus();
+  state.alertEditor.symbol = null; state.alertEditor.editingId = null; state.alertEditor.returnFocus = null;
+}
+
+function applyAlertSnapshot(snapshot) {
+  state.alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts : [];
+  refreshAlertDecorations();
+  if (!elements.alertModal.hidden) renderAlertList();
+}
+
+async function saveAlert() {
+  const threshold = Number(elements.alertThreshold.value.trim().replace(",", "."));
+  if (!Number.isFinite(threshold) || threshold <= 0) return showToast("Enter a valid positive target.", "error");
+  elements.alertSaveButton.disabled = true;
+  try {
+    const snapshot = await window.winTicker.saveAlert({
+      id: state.alertEditor.editingId, symbol: state.alertEditor.symbol, type: elements.alertType.value, threshold,
+    });
+    applyAlertSnapshot(snapshot); resetAlertEditor(); showToast("Price alert saved.");
+  } catch (error) { showToast(error.message || String(error), "error"); }
+  finally { elements.alertSaveButton.disabled = false; }
+}
+
+async function setAlertStatus(id, status) {
+  try { applyAlertSnapshot(await window.winTicker.setAlertStatus(id, status)); }
+  catch (error) { showToast(error.message || String(error), "error"); }
+}
+
+async function deleteAlert(id) {
+  try { applyAlertSnapshot(await window.winTicker.deleteAlert(id)); showToast("Price alert deleted."); }
+  catch (error) { showToast(error.message || String(error), "error"); }
 }
 
 function pickerCapacity() { return state.picker.replaceRow ? 1 : Math.max(0, 10 - currentSymbols().length); }
@@ -270,6 +441,7 @@ function renderSettings() {
   elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection; elements.companionDisplay.value = state.settings.companionDisplay; elements.graphMode.value = state.settings.graphMode;
   elements.metricSequence.value = state.settings.metricSequence; elements.brightness.value = state.settings.brightness;
   updateSettingsAvailability(); applyTheme(state.settings.theme);
+  updateRefreshLoadHint();
 }
 
 function settingsPayload(symbols) {
@@ -317,6 +489,7 @@ function renderFooterMessage(kind, message, releaseUrl = null) {
 }
 
 function renderRefreshTiming() {
+  renderFailureCountdowns();
   if (state.updateStatus) {
     renderFooterMessage(state.updateStatus.kind, state.updateStatus.message, state.updateStatus.releaseUrl);
     return;
@@ -363,14 +536,24 @@ async function checkForUpdates() {
 
 function applySnapshot(snapshot, preserveForm = false) {
   state.settings = snapshot.settings; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
+  state.quoteFailures = new Map(snapshot.quotes.filter((quote) => quote.error).map((quote) => [quote.symbol, quote]));
+  state.alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts : [];
   state.lastUpdated = snapshot.lastUpdated; state.nextRefreshAt = snapshot.nextRefreshAt; state.refreshing = snapshot.refreshing;
   if (!preserveForm || !state.dirty) { renderWatchlist(); renderSettings(); }
   else [...elements.watchlist.children].forEach((row) => {
-    const quote = state.quotes.get(row.dataset.symbol); const preview = row.querySelector(".quote-preview");
-    preview.querySelector("strong").textContent = quote ? priceText(quote) : "Waiting for quote";
-    const detail = preview.querySelector("span"); detail.textContent = quote ? percentText(quote) : instrumentName(row.dataset.symbol);
-    detail.className = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
+    const quote = state.quotes.get(row.dataset.symbol); const failure = state.quoteFailures.get(row.dataset.symbol); const preview = row.querySelector(".quote-preview");
+    row.classList.toggle("quote-error", Boolean(failure));
+    preview.querySelector("strong").textContent = quote ? priceText(quote) : failure ? "Quote unavailable" : "Waiting for quote";
+    const detail = preview.querySelector("span"); detail.textContent = failure ? failureDetail(failure) : quote ? percentText(quote) : instrumentName(row.dataset.symbol);
+    detail.className = failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
+    detail.title = failure?.error || instrumentName(row.dataset.symbol);
   });
+  refreshAlertDecorations();
+  if (!elements.alertModal.hidden && state.alertEditor.symbol) {
+    const quote = state.quotes.get(state.alertEditor.symbol);
+    if (quote) elements.alertCurrent.textContent = `${priceText(quote)} · ${percentText(quote)}`;
+    renderAlertList();
+  }
   renderStatus(snapshot.quotes.filter((quote) => quote.error).length);
 }
 
@@ -390,17 +573,26 @@ elements.instrumentFilters.addEventListener("click", (event) => {
   elements.instrumentFilters.querySelectorAll(".instrument-filter").forEach((candidate) => { const active = candidate === button; candidate.classList.toggle("active", active); candidate.setAttribute("aria-pressed", String(active)); }); renderPickerResults();
 });
 
+elements.alertCloseButton.addEventListener("click", closeAlertModal);
+elements.alertModal.addEventListener("mousedown", (event) => { if (event.target === elements.alertModal) closeAlertModal(); });
+elements.alertType.addEventListener("change", updateAlertEditor);
+elements.alertSaveButton.addEventListener("click", () => void saveAlert());
+elements.alertThreshold.addEventListener("keydown", (event) => { if (event.key === "Enter") void saveAlert(); });
+elements.alertCancelEditButton.addEventListener("click", resetAlertEditor);
+
 elements.settingsButton.addEventListener("click", openSettings); elements.settingsCloseButton.addEventListener("click", closeSettings);
 elements.settingsModal.addEventListener("mousedown", (event) => { if (event.target === elements.settingsModal) closeSettings(); });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (!elements.instrumentModal.hidden) closeInstrumentPicker();
+    else if (!elements.alertModal.hidden) closeAlertModal();
     else if (!elements.settingsModal.hidden) closeSettings();
   }
 });
 
 [elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.graphMode, elements.metricSequence, elements.brightness]
   .forEach((control) => control.addEventListener("change", saveModalSettings));
+elements.refreshMinutes.addEventListener("change", updateRefreshLoadHint);
 elements.companionDisplay.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.displayMode.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.theme.addEventListener("change", () => { applyTheme(elements.theme.value); void saveModalSettings(); });
@@ -417,6 +609,9 @@ elements.saveButton.addEventListener("click", async () => {
   const symbols = currentSymbols();
   if (!symbols.length) return showToast("Add at least one valid instrument.", "error");
   if (new Set(symbols).size !== symbols.length) return showToast("Each instrument must be unique.", "error");
+  const removedSymbols = state.settings.symbols.filter((symbol) => !symbols.includes(symbol));
+  const removedAlertCount = state.alerts.filter((alert) => removedSymbols.includes(alert.symbol)).length;
+  if (removedAlertCount && !confirm(`Saving will also delete ${removedAlertCount} alert${removedAlertCount === 1 ? "" : "s"} for removed instruments. Continue?`)) return;
   elements.saveButton.disabled = true; elements.saveButton.textContent = "Saving…";
   try { const snapshot = await window.winTicker.saveSettings(settingsPayload(symbols)); state.dirty = false; applySnapshot(snapshot); setDirty(false); showToast("Settings saved. The tray rotation is active."); }
   catch (error) { elements.saveButton.disabled = false; elements.saveButton.textContent = "Save changes"; showToast(error.message || String(error), "error"); }
@@ -435,6 +630,7 @@ elements.repositoryLink.addEventListener("click", (event) => {
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (elements.theme.value === "system") applyTheme("system"); });
 window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
 window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; state.nextRefreshAt = status.nextRefreshAt; renderStatus(status.errors || 0); });
+window.winTicker.onAlertsUpdated(applyAlertSnapshot);
 window.winTicker.bootstrap().then((snapshot) => { applySnapshot(snapshot); setDirty(false); }).catch((error) => showToast(error.message || String(error), "error"));
 window.winTicker.getAppVersion().then((version) => {
   state.appVersion = version;

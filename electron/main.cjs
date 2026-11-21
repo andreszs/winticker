@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { randomInt, randomUUID } = require("node:crypto");
 const sharp = require("sharp");
 const {
   app,
@@ -8,6 +9,7 @@ const {
   Menu,
   nativeImage,
   nativeTheme,
+  Notification,
   shell,
   Tray,
 } = require("electron");
@@ -25,12 +27,25 @@ const {
 const { hideToTray, showFromTray } = require("../lib/window-behavior.cjs");
 const { buildLoginItemSettings, shouldStartHidden } = require("../lib/startup.cjs");
 const { appIconDataUrl } = require("../lib/app-icon.cjs");
+const {
+  ALERT_ID_PATTERN,
+  alertCurrentValue,
+  alertDescription,
+  conditionMet,
+  evaluateAlerts,
+  normalizeAlert,
+  normalizeAlerts,
+  updateAlertStatus,
+} = require("../lib/price-alerts.cjs");
 const { checkForUpdates } = require("./update-service.cjs");
+const { nextCadenceAt, retryDelayMs } = require("../lib/retry-policy.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
+const WINDOWS_APP_ID = "net.argim.winticker";
+const WINDOWS_TOAST_ACTIVATOR = "7D1A4D58-9176-4E64-AD30-2F0A5A8E8146";
 
 app.setName("WinTicker");
-if (process.platform === "win32") app.setAppUserModelId("net.argim.winticker");
+if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_ID);
 const startHidden = shouldStartHidden(process.argv);
 
 const hasLock = app.requestSingleInstanceLock();
@@ -41,11 +56,16 @@ let tray = null;
 let settings = { ...DEFAULT_SETTINGS, symbols: [...DEFAULT_SETTINGS.symbols] };
 let quotes = new Map();
 let quoteErrors = new Map();
+let alerts = [];
+const activeNotifications = new Map();
 let nextQuoteRefreshAt = new Map();
+const quoteFailureCounts = new Map();
 let currentIndex = 0;
 let animationTimer = null;
 let refreshTimer = null;
 let nextAutomaticRefreshAt = null;
+const automaticRefreshStartedAt = Date.now();
+const automaticRefreshJitterMs = randomInt(0, 60_000);
 let refreshing = false;
 let quitting = false;
 let lastUpdated = null;
@@ -80,6 +100,10 @@ function legacySettingsPath() {
   return path.join(path.dirname(app.getPath("userData")), "ticker-pin", "settings.json");
 }
 
+function alertsPath() {
+  return path.join(app.getPath("userData"), "alerts.json");
+}
+
 function loadSettings() {
   try {
     const storedSettings = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
@@ -98,6 +122,19 @@ function loadSettings() {
 function persistSettings() {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
   fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+}
+
+function loadAlerts() {
+  try {
+    alerts = normalizeAlerts(JSON.parse(fs.readFileSync(alertsPath(), "utf8")));
+  } catch {
+    alerts = [];
+  }
+}
+
+function persistAlerts() {
+  fs.mkdirSync(path.dirname(alertsPath()), { recursive: true });
+  writeFrameFile(alertsPath(), Buffer.from(`${JSON.stringify({ version: 1, alerts }, null, 2)}\n`, "utf8"));
 }
 
 function trayImage(symbol, direction = "neutral") {
@@ -120,6 +157,26 @@ function windowIcon() {
   return nativeImage.createFromDataURL(appIconDataUrl());
 }
 
+function ensureNotificationShortcut() {
+  if (process.platform !== "win32") return;
+  try {
+    const shortcutPath = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "WinTicker.lnk");
+    const projectPath = path.resolve(__dirname, "..");
+    shell.writeShortcutLink(shortcutPath, "replace", {
+      target: process.execPath,
+      args: app.isPackaged ? "" : `"${projectPath}"`,
+      cwd: app.isPackaged ? path.dirname(process.execPath) : projectPath,
+      description: "WinTicker live market quotes and price alerts",
+      icon: fs.existsSync(generatedWindowsIconPath) ? generatedWindowsIconPath : process.execPath,
+      iconIndex: 0,
+      appUserModelId: WINDOWS_APP_ID,
+      toastActivatorClsid: WINDOWS_TOAST_ACTIVATOR,
+    });
+  } catch (error) {
+    console.error("Could not install the WinTicker notification shortcut:", error);
+  }
+}
+
 function formatPrice(quote) {
   if (!quote || !Number.isFinite(Number(quote.price))) return "Waiting for quote";
   const currency = quote.currency === "USD" ? "$" : `${quote.currency} `;
@@ -131,6 +188,14 @@ function formatPercent(quote) {
   if (!quote || !Number.isFinite(quote.changePercent)) return "";
   const sign = quote.changePercent >= 0 ? "+" : "";
   return `${sign}${quote.changePercent.toFixed(2)}%`;
+}
+
+function failureMessage(failure) {
+  return failure?.message || null;
+}
+
+function failureMetric(failure) {
+  return failure?.status ? `ERR ${failure.status}` : "DATA ERR";
 }
 
 function currentSymbol() {
@@ -206,20 +271,68 @@ function metricText(kind, quote) {
   return formatPercent(quote);
 }
 
+function triggeredAlerts() {
+  return alerts.filter((alert) => alert.status === "triggered" && settings.symbols.includes(alert.symbol));
+}
+
+function alertMetric(alert, quote) {
+  if (!quote) return "—";
+  if (alert.type.startsWith("percent")) return formatPercent(quote).replace(/^\+/, "");
+  return formatPrice(quote);
+}
+
+function currentDisplayItem() {
+  const items = displayItems();
+  return items[animation.itemIndex % Math.max(1, items.length)] || null;
+}
+
 function displayItems() {
+  const active = triggeredAlerts();
+  if (active.length) {
+    return active.map((alert) => {
+      const symbolIndex = Math.max(0, settings.symbols.indexOf(alert.symbol));
+      const quote = quotes.get(alert.symbol) || null;
+      return {
+        symbol: alert.symbol,
+        symbolIndex,
+        quote,
+        kind: "alert",
+        metric: alertMetric(alert, quote),
+        alertActive: true,
+        alertId: alert.id,
+      };
+    });
+  }
   const groups = metricGroups(settings.metricSequence, settings.displayMode);
   return settings.symbols.flatMap((symbol, symbolIndex) => {
+    const failure = quoteErrors.get(symbol) || null;
     const quote = quoteWithMarketStatePreview(
       quotes.get(symbol) || null,
       symbolIndex,
       settings.previewMarketStates && settings.companionDisplay === "market-status",
     );
+    if (failure) {
+      return [{
+        symbol,
+        symbolIndex,
+        quote,
+        kind: "error",
+        metric: failureMetric(failure),
+        errorActive: true,
+        errorStatus: failure.status,
+        alertActive: false,
+        alertId: null,
+      }];
+    }
     return groups.map((kinds) => ({
       symbol,
       symbolIndex,
       quote,
       kind: kinds.join("-"),
       metric: kinds.map((kind) => metricText(kind, quote)).join(" "),
+      alertActive: false,
+      alertId: null,
+      errorActive: false,
     }));
   });
 }
@@ -256,6 +369,7 @@ function frameOptions() {
   const tickMs = MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
   const pulse = settings.pulseOnUpdate && Date.now() < animation.pulseUntil
     && Math.floor(Date.now() / Math.max(100, tickMs * 2)) % 2 === 0;
+  const alertActive = Boolean(current.alertActive || next.alertActive);
   return {
     targets,
     theme: metrics.theme,
@@ -266,7 +380,8 @@ function frameOptions() {
     next,
     progress,
     pulse,
-    mode: settings.displayMode,
+    alertPhase: alertActive ? Math.floor(Date.now() / 650) % 2 : 0,
+    mode: alertActive ? "rotate" : settings.displayMode,
     transition: animation.activeTransition,
     companionDisplay: settings.companionDisplay,
     graphMode: settings.graphMode,
@@ -281,7 +396,7 @@ function frameOptions() {
 
 async function renderFrame(job) {
   if (job.mode === "tape") {
-    const { targets, tapeOffsetCells: _ignoredOffset, ...visualState } = job;
+    const { targets, tapeOffsetCells: _ignoredOffset, alertPhase: _ignoredAlertPhase, ...visualState } = job;
     const signature = JSON.stringify(visualState);
     if (signature === tapeRenderSignature) return;
     const strip = buildTapeStrip(job);
@@ -328,7 +443,7 @@ function queueDeskBandFrame() {
   void pumpFrames();
 }
 
-function writeDeskBandState(symbol, quote, error = null) {
+function writeDeskBandState(symbol, quote, error = null, alertId = null) {
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
   const series = Array.isArray(quote?.series)
     ? quote.series.map((point) => `${Math.trunc(point.time)},${Number(point.price).toFixed(5)}`).join(";")
@@ -348,10 +463,12 @@ function writeDeskBandState(symbol, quote, error = null) {
     settings.showExtendedHours ? "1" : "0",
     series,
     settings.pauseOnHover ? "1" : "0",
-    settings.displayMode,
+    alertId ? "rotate" : settings.displayMode,
     settings.scrollDirection,
     settings.motionSpeed,
     settings.brightness,
+    alertId || "",
+    alertId ? "1" : "0",
   ].map((value) => String(value).replace(/[\t\r\n]/g, " "));
   try {
     for (const target of frameTargets()) {
@@ -365,22 +482,27 @@ function writeDeskBandState(symbol, quote, error = null) {
 }
 
 function updateTray() {
-  const symbol = currentSymbol();
+  const item = currentDisplayItem();
+  const symbol = item?.symbol || currentSymbol();
   const quote = quotes.get(symbol);
-  writeDeskBandState(symbol, quote, quoteErrors.get(symbol));
+  writeDeskBandState(symbol, quote, failureMessage(quoteErrors.get(symbol)), item?.alertActive ? item.alertId : null);
   queueDeskBandFrame();
   updateTrayMetadata();
 }
 
 function updateTrayMetadata() {
-  const symbol = currentSymbol();
+  const item = currentDisplayItem();
+  const symbol = item?.symbol || currentSymbol();
   const quote = quotes.get(symbol);
+  const failure = quoteErrors.get(symbol);
   if (!tray) return;
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
   tray.setImage(trayImage(symbol, direction));
-  tray.setToolTip(quote
-    ? `${symbol}  ${formatPrice(quote)}  ${formatPercent(quote)}\nWinTicker · ${quote.marketState || "Market data"}`
-    : `${symbol} · ${quoteErrors.get(symbol) || "Loading quote…"}\nWinTicker`);
+  tray.setToolTip(failure
+    ? `${symbol} · ${failureMetric(failure)}\n${failureMessage(failure)}\nWinTicker will retry automatically`
+    : quote
+      ? `${symbol}  ${formatPrice(quote)}  ${formatPercent(quote)}\nWinTicker · ${quote.marketState || "Market data"}`
+      : `${symbol} · Loading quote…\nWinTicker`);
   rebuildTrayMenu();
 }
 
@@ -388,9 +510,12 @@ function rebuildTrayMenu() {
   if (!tray) return;
   const quoteItems = settings.symbols.map((symbol) => {
     const quote = quotes.get(symbol);
-    const label = quote
+    const failure = quoteErrors.get(symbol);
+    const label = failure
+      ? `${symbol.padEnd(7)} ${failureMetric(failure)}`
+      : quote
       ? `${symbol.padEnd(7)} ${formatPrice(quote)}  ${formatPercent(quote)}`
-      : `${symbol.padEnd(7)} ${quoteErrors.has(symbol) ? "Unavailable" : "Loading…"}`;
+      : `${symbol.padEnd(7)} Loading…`;
     return {
       label,
       click: () => shell.openExternal(`https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}`),
@@ -415,51 +540,172 @@ function send(channel, payload) {
 function snapshot() {
   return {
     settings,
-    quotes: settings.symbols.map((symbol) => quotes.get(symbol) || { symbol, error: quoteErrors.get(symbol) || null }),
+    quotes: settings.symbols.map((symbol) => {
+      const quote = quotes.get(symbol) || { symbol };
+      const failure = quoteErrors.get(symbol) || null;
+      return {
+        ...quote,
+        error: failureMessage(failure),
+        errorStatus: failure?.status || null,
+        retryAt: failure?.retryAt || null,
+        failureCount: failure?.failureCount || 0,
+      };
+    }),
+    alerts,
     refreshing,
     lastUpdated,
     nextRefreshAt: nextAutomaticRefreshAt,
   };
 }
 
+function xmlEscape(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;",
+  })[character]);
+}
+
+function notificationBody(alert) {
+  const quote = quotes.get(alert.symbol);
+  const current = alertCurrentValue(alert, quote);
+  const currentText = alert.type.startsWith("percent")
+    ? `${current >= 0 ? "+" : ""}${Number(current).toFixed(2)}%`
+    : formatPrice(quote);
+  return `${alertDescription(alert)} · Current ${currentText}`;
+}
+
+function closeAlertNotification(id) {
+  const notification = activeNotifications.get(id);
+  if (notification) notification.close();
+  activeNotifications.delete(id);
+}
+
+function acknowledgeAlert(id, { show = false } = {}) {
+  if (!ALERT_ID_PATTERN.test(String(id || ""))) return snapshot();
+  const result = updateAlertStatus(alerts, id, "acknowledged");
+  if (!result.alert) return snapshot();
+  alerts = result.alerts;
+  persistAlerts();
+  closeAlertNotification(id);
+  resetAnimation();
+  updateTray();
+  const data = snapshot();
+  send("alerts:updated", data);
+  if (show) showWindow();
+  return data;
+}
+
+function showAlertNotification(alert) {
+  if (!Notification.isSupported()) return;
+  closeAlertNotification(alert.id);
+  const title = `${alert.symbol} price alert`;
+  const body = notificationBody(alert);
+  const argumentsValue = `alertId=${encodeURIComponent(alert.id)}&action=ack`;
+  const toastXml = `<toast launch="${xmlEscape(argumentsValue)}"><visual><binding template="ToastGeneric"><text>${xmlEscape(title)}</text><text>${xmlEscape(body)}</text></binding></visual><actions><action content="Dismiss" arguments="${xmlEscape(argumentsValue)}"/></actions></toast>`;
+  const notification = new Notification({
+    id: alert.id,
+    groupId: "winticker-price-alerts",
+    groupTitle: "WinTicker price alerts",
+    toastXml,
+  });
+  notification.on("failed", (_event, error) => console.error("Could not show price alert notification:", error));
+  activeNotifications.set(alert.id, notification);
+  notification.show();
+}
+
+function applyAlertEvents(events) {
+  if (!events.length) return;
+  persistAlerts();
+  for (const event of events) {
+    if (event.type === "triggered") showAlertNotification(event.alert);
+    else if (event.type === "resolved") closeAlertNotification(event.alert.id);
+  }
+  resetAnimation();
+  send("alerts:updated", snapshot());
+}
+
+function parseAlertActivation(details = {}) {
+  const parameters = new URLSearchParams(String(details.arguments || ""));
+  const id = parameters.get("alertId");
+  if (id && ALERT_ID_PATTERN.test(id)) acknowledgeAlert(id, { show: details.type === "click" });
+}
+
+function commandLineAlertId(commandLine) {
+  const argument = commandLine.find((value) => String(value).startsWith("--ack-alert="));
+  if (!argument) return null;
+  const id = String(argument).slice("--ack-alert=".length).replace(/^"|"$/g, "");
+  return ALERT_ID_PATTERN.test(id) ? id : null;
+}
+
 async function refreshQuotes(options = {}) {
   if (refreshing) return snapshot();
   const force = options.force === true;
   const now = Date.now();
-  const dueSymbols = settings.symbols.filter((symbol) => (
-    force || !quotes.has(symbol) || now >= (nextQuoteRefreshAt.get(symbol) || 0)
-  ));
+  const dueSymbols = settings.symbols.filter((symbol) => {
+    const dueAt = nextQuoteRefreshAt.get(symbol) || 0;
+    if (quoteFailureCounts.has(symbol) && now < dueAt) return false;
+    return force || !quotes.has(symbol) || now >= dueAt;
+  });
   if (!dueSymbols.length) return snapshot();
   refreshing = true;
-  dueSymbols.forEach((symbol) => quoteErrors.delete(symbol));
   rebuildTrayMenu();
   send("status:updated", { refreshing: true, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt });
   try {
     const results = await fetchQuotes(dueSymbols, { showExtendedHours: settings.showExtendedHours });
     let successful = 0;
     let priceChanged = false;
+    const alertEvents = [];
     for (const result of results) {
       if (result.ok) {
         const previous = quotes.get(result.quote.symbol);
         if (previous && previous.price !== result.quote.price) priceChanged = true;
         quotes.set(result.quote.symbol, result.quote);
+        quoteErrors.delete(result.quote.symbol);
+        quoteFailureCounts.delete(result.quote.symbol);
         nextQuoteRefreshAt.set(result.quote.symbol, nextMarketRefreshAt(result.quote, {
           now,
           refreshMinutes: settings.refreshMinutes,
           showExtendedHours: settings.showExtendedHours,
         }));
+        const evaluated = evaluateAlerts(alerts, result.quote, new Date());
+        alerts = evaluated.alerts;
+        alertEvents.push(...evaluated.events);
         successful += 1;
       } else {
-        quoteErrors.set(result.symbol, result.error);
-        nextQuoteRefreshAt.set(result.symbol, now + Math.max(5, settings.refreshMinutes) * 60_000);
+        const failureCount = (quoteFailureCounts.get(result.symbol) || 0) + 1;
+        quoteFailureCounts.set(result.symbol, failureCount);
+        const retryAt = Date.now() + retryDelayMs({
+          failureCount,
+          refreshMinutes: settings.refreshMinutes,
+          retryAfterMs: result.retryAfterMs,
+        });
+        nextQuoteRefreshAt.set(result.symbol, retryAt);
+        quoteErrors.set(result.symbol, {
+          message: result.error,
+          status: result.status,
+          retryAt,
+          failureCount,
+        });
       }
     }
     if (successful) lastUpdated = new Date().toISOString();
     if (priceChanged) animation.pulseUntil = Date.now() + 900;
+    applyAlertEvents(alertEvents);
   } catch (error) {
     for (const symbol of dueSymbols) {
-      quoteErrors.set(symbol, error.message || String(error));
-      nextQuoteRefreshAt.set(symbol, now + Math.max(5, settings.refreshMinutes) * 60_000);
+      const failureCount = (quoteFailureCounts.get(symbol) || 0) + 1;
+      quoteFailureCounts.set(symbol, failureCount);
+      const retryAt = Date.now() + retryDelayMs({
+        failureCount,
+        refreshMinutes: settings.refreshMinutes,
+        retryAfterMs: error.retryAfterMs,
+      });
+      nextQuoteRefreshAt.set(symbol, retryAt);
+      quoteErrors.set(symbol, {
+        message: error.message || String(error),
+        status: error.status || null,
+        retryAt,
+        failureCount,
+      });
     }
   } finally {
     refreshing = false;
@@ -475,8 +721,9 @@ function advanceAnimation() {
   const tickMs = MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
   const items = displayItems();
   if (!items.length) return;
-  let render = false;
-  if (settings.displayMode === "tape") {
+  const alertTakeover = triggeredAlerts().length > 0;
+  let render = alertTakeover;
+  if (!alertTakeover && settings.displayMode === "tape") {
     // The DeskBand owns the high-frequency tape clock. Electron only republishes
     // the strip when its content, theme, or exact native dimensions change.
     render = true;
@@ -492,7 +739,9 @@ function advanceAnimation() {
       animation.graphReveal = 1;
       settleTransitionPreview(animation);
       currentIndex = items[animation.itemIndex]?.symbolIndex || 0;
-      writeDeskBandState(currentSymbol(), quotes.get(currentSymbol()), quoteErrors.get(currentSymbol()));
+      const item = items[animation.itemIndex];
+      const symbol = item?.symbol || currentSymbol();
+      writeDeskBandState(symbol, quotes.get(symbol), failureMessage(quoteErrors.get(symbol)), item?.alertActive ? item.alertId : null);
       if (tray) updateTrayMetadata();
     }
   } else if (animation.previewPending) {
@@ -541,14 +790,19 @@ function startTimers() {
 }
 
 function restartRefreshTimer() {
-  if (refreshTimer) clearInterval(refreshTimer);
+  if (refreshTimer) clearTimeout(refreshTimer);
   const intervalMs = settings.refreshMinutes * 60_000;
-  nextAutomaticRefreshAt = Date.now() + intervalMs;
-  refreshTimer = setInterval(() => {
-    nextAutomaticRefreshAt = Date.now() + intervalMs;
+  nextAutomaticRefreshAt = nextCadenceAt({
+    now: Date.now(),
+    anchor: automaticRefreshStartedAt + automaticRefreshJitterMs,
+    intervalMs,
+  });
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    restartRefreshTimer();
     send("status:updated", { refreshing, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
     void refreshQuotes();
-  }, intervalMs);
+  }, Math.max(0, nextAutomaticRefreshAt - Date.now()));
 }
 
 function showWindow() {
@@ -614,6 +868,66 @@ function registerIpc() {
   ipcMain.handle("app:bootstrap", () => snapshot());
   ipcMain.handle("quotes:refresh", () => refreshQuotes({ force: true }));
   ipcMain.handle("instruments:search", (_event, query) => searchYahooInstruments(query));
+  ipcMain.handle("alerts:save", (_event, input = {}) => {
+    const symbol = String(input.symbol || "").trim().toUpperCase();
+    if (!settings.symbols.includes(symbol)) throw new Error("Save this instrument in the watchlist before creating an alert.");
+    const existing = alerts.find((alert) => alert.id === input.id) || null;
+    const now = new Date().toISOString();
+    const candidate = normalizeAlert({
+      id: existing?.id || `alert-${randomUUID()}`,
+      symbol,
+      type: input.type,
+      threshold: input.threshold,
+      status: "armed",
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    });
+    if (!candidate) throw new Error("Enter a valid positive alert target.");
+    const quote = quotes.get(symbol);
+    if (!quote) throw new Error("Wait for a valid quote before creating an alert.");
+    if (conditionMet(candidate, quote)) throw new Error("That target is already met. Choose a future crossing target.");
+    alerts = existing
+      ? alerts.map((alert) => alert.id === existing.id ? candidate : alert)
+      : [...alerts, candidate];
+    closeAlertNotification(candidate.id);
+    persistAlerts();
+    resetAnimation();
+    updateTray();
+    const data = snapshot();
+    send("alerts:updated", data);
+    return data;
+  });
+  ipcMain.handle("alerts:set-status", (_event, id, status) => {
+    if (!ALERT_ID_PATTERN.test(String(id || "")) || !["armed", "disabled", "acknowledged"].includes(status)) {
+      throw new Error("Invalid alert update.");
+    }
+    const existing = alerts.find((alert) => alert.id === id);
+    if (!existing) return snapshot();
+    if (status === "armed" && conditionMet(existing, quotes.get(existing.symbol))) {
+      throw new Error("This condition is currently met. Wait for it to clear or edit the target before rearming.");
+    }
+    const result = updateAlertStatus(alerts, id, status);
+    alerts = result.alerts;
+    if (status !== "triggered") closeAlertNotification(id);
+    persistAlerts();
+    resetAnimation();
+    updateTray();
+    const data = snapshot();
+    send("alerts:updated", data);
+    return data;
+  });
+  ipcMain.handle("alerts:delete", (_event, id) => {
+    if (!ALERT_ID_PATTERN.test(String(id || ""))) throw new Error("Invalid alert identifier.");
+    alerts = alerts.filter((alert) => alert.id !== id);
+    closeAlertNotification(id);
+    persistAlerts();
+    resetAnimation();
+    updateTray();
+    const data = snapshot();
+    send("alerts:updated", data);
+    return data;
+  });
+  ipcMain.handle("alerts:acknowledge", (_event, id) => acknowledgeAlert(id));
   ipcMain.handle("window:hide", () => {
     hideToTray(mainWindow);
   });
@@ -632,8 +946,17 @@ function registerIpc() {
     const graphModeChanged = previous.graphMode !== next.graphMode;
     const companionDisplayChanged = previous.companionDisplay !== next.companionDisplay;
     settings = next;
+    if (symbolsChanged) {
+      const removedAlerts = alerts.filter((alert) => !settings.symbols.includes(alert.symbol));
+      removedAlerts.forEach((alert) => closeAlertNotification(alert.id));
+      alerts = alerts.filter((alert) => settings.symbols.includes(alert.symbol));
+      if (removedAlerts.length) persistAlerts();
+    }
     for (const symbol of [...nextQuoteRefreshAt.keys()]) {
       if (!settings.symbols.includes(symbol)) nextQuoteRefreshAt.delete(symbol);
+    }
+    for (const symbol of [...quoteFailureCounts.keys()]) {
+      if (!settings.symbols.includes(symbol)) quoteFailureCounts.delete(symbol);
     }
     if (refreshIntervalChanged) {
       const now = Date.now();
@@ -668,7 +991,9 @@ function registerIpc() {
 }
 
 app.on("second-instance", (_event, commandLine) => {
-  if (!shouldStartHidden(commandLine)) showWindow();
+  const alertId = commandLineAlertId(commandLine);
+  if (alertId) acknowledgeAlert(alertId);
+  else if (!shouldStartHidden(commandLine)) showWindow();
 });
 app.on("before-quit", () => { quitting = true; });
 app.on("window-all-closed", () => {
@@ -677,10 +1002,15 @@ app.on("window-all-closed", () => {
 
 app.whenReady().then(() => {
   loadSettings();
+  loadAlerts();
   registerIpc();
+  ensureNotificationShortcut();
+  if (process.platform === "win32") Notification.handleActivation(parseAlertActivation);
   applyLoginSetting();
   writeDeskBandState(currentSymbol(), null, "Loading quote…");
   createWindow(!startHidden);
   startTimers();
+  const startupAlertId = commandLineAlertId(process.argv);
+  if (startupAlertId) acknowledgeAlert(startupAlertId);
   void refreshQuotes({ force: true });
 });

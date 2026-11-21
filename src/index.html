@@ -108,6 +108,38 @@
       </section>
     </div>
 
+    <div class="modal-backdrop" id="alertModal" role="presentation" hidden>
+      <section class="modal alert-modal" aria-labelledby="alertTitle" aria-modal="true" role="dialog">
+        <div class="modal-header">
+          <div>
+            <span class="eyebrow">PRICE ALERTS</span>
+            <h2 id="alertTitle">Alerts</h2>
+            <p class="alert-current" id="alertCurrent">Waiting for quote</p>
+          </div>
+          <button class="icon-button" id="alertCloseButton" type="button" aria-label="Close price alerts" title="Close">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71 12 12l-6.3-6.29-1.4 1.41L10.59 13 4.3 19.29l1.4 1.41 6.3-6.29 6.3 6.29 1.4-1.41L13.41 13l6.29-6.29-1.4-1.41Z"/></svg>
+          </button>
+        </div>
+        <div class="alert-editor">
+          <label><span>Condition</span>
+            <select id="alertType">
+              <option value="price-above">Price reaches or exceeds</option>
+              <option value="price-below">Price reaches or falls below</option>
+              <option value="percent-above">Daily gain reaches</option>
+              <option value="percent-below">Daily loss reaches</option>
+            </select>
+          </label>
+          <label><span>Target</span><span class="alert-value-field"><b id="alertValuePrefix">$</b><input id="alertThreshold" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" /><b id="alertValueSuffix"></b></span></label>
+          <p id="alertHint">The alert fires once when a future quote crosses this target.</p>
+          <button class="button primary" id="alertSaveButton" type="button">Create alert</button>
+          <button class="button text" id="alertCancelEditButton" type="button" hidden>Cancel edit</button>
+        </div>
+        <div class="alert-list-header"><strong>Configured alerts</strong><span id="alertCount">0 alerts</span></div>
+        <div class="alert-list" id="alertList"></div>
+        <p class="alert-poll-note" id="alertPollNote">Evaluated with every quote refresh.</p>
+      </section>
+    </div>
+
     <div class="modal-backdrop" id="settingsModal" role="presentation" hidden>
       <section class="modal settings-modal" aria-labelledby="settingsTitle" aria-modal="true" role="dialog">
         <div class="modal-header settings-header">
@@ -120,12 +152,13 @@
         <div class="settings-list">
           <div class="settings-section">MARKET DATA</div>
           <div class="setting-row">
-            <div class="setting-copy"><strong>Refresh quotes</strong><span>Market-data interval; display motion is configured below.</span></div>
+            <div class="setting-copy"><strong>Refresh quotes</strong><span id="refreshLoadHint">Market-data interval; display motion is configured below.</span></div>
             <select id="refreshMinutes" aria-label="Quote refresh interval">
               <option value="1">Every minute</option>
+              <option value="2">Every 2 minutes</option>
+              <option value="3">Every 3 minutes</option>
               <option value="5">Every 5 minutes</option>
-              <option value="15">Every 15 minutes</option>
-              <option value="30">Every 30 minutes</option>
+              <option value="10">Every 10 minutes</option>
             </select>
           </div>
           <div class="setting-row">

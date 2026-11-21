@@ -22,6 +22,10 @@ app.whenReady().then(async () => {
   const output = path.join(__dirname, "..", "docs", "winticker-settings.png");
   fs.mkdirSync(path.dirname(output), { recursive: true });
   fs.writeFileSync(output, image.toPNG());
+  await window.webContents.executeJavaScript('document.querySelector(".alert-button").click()');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const alertImage = await window.webContents.capturePage();
+  fs.writeFileSync(path.join(__dirname, "..", "docs", "winticker-alerts.png"), alertImage.toPNG());
   await window.close();
   app.quit();
 });

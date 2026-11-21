@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld("winTicker", {
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   refreshQuotes: () => ipcRenderer.invoke("quotes:refresh"),
   searchInstruments: (query) => ipcRenderer.invoke("instruments:search", query),
+  saveAlert: (alert) => ipcRenderer.invoke("alerts:save", alert),
+  setAlertStatus: (id, status) => ipcRenderer.invoke("alerts:set-status", id, status),
+  deleteAlert: (id) => ipcRenderer.invoke("alerts:delete", id),
+  acknowledgeAlert: (id) => ipcRenderer.invoke("alerts:acknowledge", id),
   hideWindow: () => ipcRenderer.invoke("window:hide"),
   onQuotesUpdated: (callback) => {
     const listener = (_event, payload) => callback(payload);
@@ -18,5 +22,10 @@ contextBridge.exposeInMainWorld("winTicker", {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("status:updated", listener);
     return () => ipcRenderer.removeListener("status:updated", listener);
+  },
+  onAlertsUpdated: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("alerts:updated", listener);
+    return () => ipcRenderer.removeListener("alerts:updated", listener);
   },
 });

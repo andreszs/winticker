@@ -18,6 +18,11 @@ test("native host advances continuous tape one physical matrix column at a time"
   assert.match(source, /DrawMatrixBackground\(g\);\s*DrawTape\(g\);/s);
 });
 
+test("native host preserves tape progress when a strip is refreshed", () => {
+  assert.match(source, /bool preserveOffset = tapeStrip != null && nextPath == tapeStripPath/);
+  assert.match(source, /tapeOffsetCells = preserveOffset \? tapeOffsetCells % nextCells : 0/);
+});
+
 test("native host freezes frame presentation while hover pause is enabled", () => {
   assert.match(source, /hovered && quote\.PauseOnHover/);
   assert.match(source, /PauseOnHover = parts\.Length > 13 && parts\[13\] == "1"/);

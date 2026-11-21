@@ -58,6 +58,13 @@ test("saves modal settings immediately without committing an edited watchlist", 
   assert.match(renderer, /event\.key === "Escape"/);
 });
 
+test("offers practical refresh intervals and explains symbol request load", () => {
+  for (const minutes of [1, 2, 3, 5, 10]) assert.match(html, new RegExp(`<option value="${minutes}">`));
+  assert.doesNotMatch(html, /<option value="(?:15|30)">Every/);
+  assert.match(html, /id="refreshLoadHint"/);
+  assert.match(renderer, /2 minutes recommended for 6–10 symbols/);
+});
+
 test("provides a searchable, filtered Yahoo instrument picker", () => {
   assert.match(html, /id="instrumentModal"[^>]+hidden/);
   assert.match(html, /id="instrumentSearchInput"/);

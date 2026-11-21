@@ -389,3 +389,29 @@ test("uses discrete brightness levels", () => {
   assert.match(dim, /opacity="0.08"/);
   assert.match(bright, /opacity="0.25"/);
 });
+
+test("renders a fixed matrix bell and alternating alert colors", () => {
+  const first = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
+    next: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
+    companionDisplay: "none", alertPhase: 0,
+  });
+  const second = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
+    next: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
+    companionDisplay: "none", alertPhase: 1,
+  });
+  assert.match(first, /class="price-alert-bell"/);
+  assert.match(first, /#ffd54a/);
+  assert.match(second, /#5ce1e6/);
+});
+
+test("renders a matrix warning and HTTP error text for failed quotes", () => {
+  const svg = renderAnimatedDeskBandSvg({
+    current: { quote, symbol: "AAPL", metric: "ERR 429", errorActive: true, errorStatus: 429 },
+    next: { quote, symbol: "AAPL", metric: "ERR 429", errorActive: true, errorStatus: 429 },
+    companionDisplay: "none",
+  });
+  assert.match(svg, /class="quote-error-indicator"/);
+  assert.match(svg, /#ffbd5d/);
+});

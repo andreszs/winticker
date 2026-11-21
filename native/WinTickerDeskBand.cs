@@ -251,7 +251,13 @@ namespace WinTicker.Native
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button == MouseButtons.Left) LaunchSettings();
+            if (e.Button == MouseButtons.Left)
+            {
+                string arguments = quote.AlertActive && !String.IsNullOrWhiteSpace(quote.AlertId)
+                    ? "--ack-alert=\"" + quote.AlertId.Replace("\"", String.Empty) + "\""
+                    : String.Empty;
+                LaunchSettings(arguments);
+            }
         }
 
         protected override void OnMouseEnter(EventArgs e)
@@ -305,7 +311,7 @@ namespace WinTicker.Native
                 ReadTheme();
                 PublishMetrics();
                 RefreshTapeStrip();
-                if (!(hovered && quote.PauseOnHover)) RefreshFrame();
+                if (quote.AlertActive || !(hovered && quote.PauseOnHover)) RefreshFrame();
             }
             catch
             {
@@ -350,11 +356,14 @@ namespace WinTicker.Native
                 if (source.Width <= 0 || source.Height != ClientSize.Height) return;
                 nextStrip = new Bitmap(source);
             }
+            bool preserveOffset = tapeStrip != null && nextPath == tapeStripPath;
+            int pitch = ClientSize.Height >= 36 ? 4 : 3;
+            int nextCells = Math.Max(1, nextStrip.Width / pitch);
             Bitmap previous = tapeStrip;
             tapeStrip = nextStrip;
             tapeStripPath = nextPath;
             tapeStripWriteTime = nextWriteTime;
-            tapeOffsetCells = 0;
+            tapeOffsetCells = preserveOffset ? tapeOffsetCells % nextCells : 0;
             nextTapeStep = 0;
             if (previous != null) previous.Dispose();
             Invalidate();
@@ -436,7 +445,7 @@ namespace WinTicker.Native
             catch { lightTaskbar = false; }
         }
 
-        private static void LaunchSettings()
+        private static void LaunchSettings(string extraArguments = "")
         {
             try
             {
@@ -447,7 +456,7 @@ namespace WinTicker.Native
                     if (String.IsNullOrWhiteSpace(executable) || !File.Exists(executable)) return;
                     ProcessStartInfo info = new ProcessStartInfo();
                     info.FileName = executable;
-                    info.Arguments = String.IsNullOrWhiteSpace(project) ? String.Empty : "\"" + project + "\"";
+                    info.Arguments = String.IsNullOrWhiteSpace(project) ? extraArguments : "\"" + project + "\" " + extraArguments;
                     info.UseShellExecute = true;
                     Process.Start(info);
                 }
@@ -564,6 +573,8 @@ namespace WinTicker.Native
             internal string ScrollDirection;
             internal string MotionSpeed;
             internal string Brightness;
+            internal string AlertId;
+            internal bool AlertActive;
             internal string ToolTip { get { return String.IsNullOrWhiteSpace(Error) ? Symbol + " " + Price + " " + Percent + (String.IsNullOrWhiteSpace(Session) ? "" : " · " + Session) : Symbol + " — " + Error; } }
 
             internal static QuoteState Loading()
@@ -585,7 +596,9 @@ namespace WinTicker.Native
                     DisplayMode = parts.Length > 14 && parts[14] == "tape" ? "tape" : "rotate",
                     ScrollDirection = parts.Length > 15 && parts[15] == "right" ? "right" : "left",
                     MotionSpeed = parts.Length > 16 ? parts[16] : "classic",
-                    Brightness = parts.Length > 17 ? parts[17] : "standard"
+                    Brightness = parts.Length > 17 ? parts[17] : "standard",
+                    AlertId = parts.Length > 18 ? parts[18] : String.Empty,
+                    AlertActive = parts.Length > 19 && parts[19] == "1"
                 };
             }
         }

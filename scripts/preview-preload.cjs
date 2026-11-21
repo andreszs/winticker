@@ -26,10 +26,11 @@ const sample = {
   quotes: [
     { symbol: "AAPL", price: 350.42, changePercent: 0.35, currency: "USD" },
     { symbol: "MSFT", price: 495.17, changePercent: -0.63, currency: "USD" },
-    { symbol: "NVDA", price: 140.20, changePercent: -3.96, currency: "USD" },
+    { symbol: "NVDA", price: 140.20, changePercent: -3.96, currency: "USD", error: "Quote request failed with HTTP 429.", errorStatus: 429, retryAt: Date.now() + 125_000, failureCount: 2 },
     { symbol: "AMZN", price: 254.70, changePercent: -1.04, currency: "USD" },
     { symbol: "GOOGL", price: 277.95, changePercent: 1.94, currency: "USD" },
   ],
+  alerts: [],
   refreshing: false,
   lastUpdated: new Date().toISOString(),
 };
@@ -56,7 +57,12 @@ contextBridge.exposeInMainWorld("winTicker", {
     const term = String(query).trim().toLowerCase();
     return sampleInstruments.filter((item) => !term || item.symbol.toLowerCase().includes(term) || item.name.toLowerCase().includes(term));
   },
+  saveAlert: async () => sample,
+  setAlertStatus: async () => sample,
+  deleteAlert: async () => sample,
+  acknowledgeAlert: async () => sample,
   hideWindow: async () => undefined,
   onQuotesUpdated: () => () => undefined,
   onStatusUpdated: () => () => undefined,
+  onAlertsUpdated: () => () => undefined,
 });
