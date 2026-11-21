@@ -83,6 +83,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 24px max(28px, calc((100% - 760px) / 2)) 20px; scrollbar-gutter: stable; }
 .intro { justify-content: space-between; gap: 24px; margin-bottom: 16px; }
 .intro > div { min-width: 0; }
+.watchlist-actions { display: flex; align-items: center; gap: 7px; }
 .eyebrow { display: block; margin-bottom: 6px; color: var(--accent); font-size: 9px; font-weight: 700; letter-spacing: 1.5px; }
 h1 { margin: 0 0 6px; font-size: 22px; line-height: 1.2; letter-spacing: -.45px; }
 .intro p { max-width: 600px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
@@ -98,7 +99,15 @@ h1 { margin: 0 0 6px; font-size: 22px; line-height: 1.2; letter-spacing: -.45px;
 
 .watchlist { display: grid; gap: 7px; margin-bottom: 16px; }
 .stock-row { min-height: 64px; padding: 8px 10px 8px 12px; display: grid; grid-template-columns: 38px minmax(110px, 1fr) minmax(170px, 1.35fr) auto; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); }
-.stock-index { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--accent) 9%, var(--surface)); color: var(--accent); font-size: 11px; font-weight: 800; }
+.drag-handle { position: relative; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 9px; outline: none; background: color-mix(in srgb, var(--accent) 9%, var(--surface)); color: var(--accent); cursor: grab; }
+.drag-handle:active { cursor: grabbing; }
+.drag-handle:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.stock-index, .grip-icon { position: absolute; transition: opacity .14s, transform .14s; }
+.stock-index { font-size: 11px; font-weight: 800; opacity: 1; }
+.grip-icon { width: 18px; height: 18px; opacity: 0; transform: scale(.82); }
+.stock-row:hover .stock-index, .drag-handle:focus .stock-index, .stock-row.dragging .stock-index { opacity: 0; transform: scale(.82); }
+.stock-row:hover .grip-icon, .drag-handle:focus .grip-icon, .stock-row.dragging .grip-icon { opacity: 1; transform: scale(1); }
+.stock-row.dragging { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); opacity: .62; box-shadow: 0 7px 20px color-mix(in srgb, var(--accent) 13%, transparent); }
 .symbol-field { min-width: 0; }
 .symbol-button { width: 100%; padding: 4px 6px; border: 0; border-radius: 7px; outline: none; color: var(--text); background: transparent; text-align: left; cursor: pointer; }
 .symbol-button:hover, .symbol-button:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }

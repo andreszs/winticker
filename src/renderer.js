@@ -5,7 +5,7 @@ const state = {
 };
 
 const elements = {
-  watchlist: document.querySelector("#watchlist"), addSymbolButton: document.querySelector("#addSymbolButton"),
+  watchlist: document.querySelector("#watchlist"), addSymbolButton: document.querySelector("#addSymbolButton"), sortSymbolsButton: document.querySelector("#sortSymbolsButton"),
   instrumentModal: document.querySelector("#instrumentModal"), instrumentTitle: document.querySelector("#instrumentTitle"),
   instrumentCloseButton: document.querySelector("#instrumentCloseButton"), instrumentSearchInput: document.querySelector("#instrumentSearchInput"),
   instrumentFilters: document.querySelector("#instrumentFilters"), instrumentListTitle: document.querySelector("#instrumentListTitle"),
@@ -27,6 +27,8 @@ const elements = {
 
 let toastTimer = null;
 let searchTimer = null;
+let draggedRow = null;
+let dragStartOrder = "";
 const settingsControls = [...elements.settingsModal.querySelectorAll("select, .toggle")];
 
 function escapeHtml(value) {
@@ -88,18 +90,58 @@ function closeSettings() {
 
 function currentSymbols() { return [...elements.watchlist.children].map((row) => row.dataset.symbol).filter(Boolean); }
 function removeIcon() { return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M8 7l1 13h6l1-13M10 11v5M14 11v5"/></svg>`; }
+function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="3.2"/></svg>`; }
 function instrumentName(symbol) { return state.quotes.get(symbol)?.shortName || state.instrumentMetadata.get(symbol)?.name || symbol; }
+
+function moveRowWithKeyboard(row, direction) {
+  const rows = [...elements.watchlist.children];
+  const index = rows.indexOf(row);
+  const target = rows[index + direction];
+  if (!target) return;
+  if (direction < 0) target.before(row);
+  else target.after(row);
+  renumberRows(); updateAddAvailability(); setDirty();
+  row.querySelector(".drag-handle").focus();
+}
+
+function finishRowDrag() {
+  if (!draggedRow) return;
+  const changed = dragStartOrder !== currentSymbols().join("\0");
+  draggedRow.classList.remove("dragging");
+  draggedRow = null; dragStartOrder = "";
+  renumberRows(); updateAddAvailability();
+  if (changed) setDirty();
+}
 
 function createStockRow(symbol, index) {
   const quote = state.quotes.get(symbol);
   const row = document.createElement("div");
   row.className = "stock-row"; row.dataset.symbol = symbol;
   row.innerHTML = `
-    <div class="stock-index">${String(index + 1).padStart(2, "0")}</div>
+    <button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}"><span class="stock-index">${String(index + 1).padStart(2, "0")}</span>${gripIcon()}</button>
     <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>SYMBOL · CLICK TO CHANGE</span><strong>${escapeHtml(symbol)}</strong></button></div>
     <div class="quote-preview"><strong>${quote ? escapeHtml(priceText(quote)) : "Waiting for quote"}</strong><span class="${quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${escapeHtml(instrumentName(symbol))}">${quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
     <button class="remove-button" type="button" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button>`;
   row.querySelector(".symbol-button").addEventListener("click", (event) => openInstrumentPicker(row, event.currentTarget));
+  const handle = row.querySelector(".drag-handle");
+  handle.addEventListener("dragstart", (event) => {
+    draggedRow = row; dragStartOrder = currentSymbols().join("\0"); row.classList.add("dragging");
+    event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", symbol);
+  });
+  handle.addEventListener("dragend", finishRowDrag);
+  handle.addEventListener("keydown", (event) => {
+    if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault(); moveRowWithKeyboard(row, event.key === "ArrowUp" ? -1 : 1);
+  });
+  row.addEventListener("dragover", (event) => {
+    if (!draggedRow || draggedRow === row) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = "move";
+    const bounds = row.getBoundingClientRect();
+    if (event.clientY < bounds.top + bounds.height / 2) row.before(draggedRow);
+    else row.after(draggedRow);
+    renumberRows();
+  });
+  row.addEventListener("drop", (event) => { event.preventDefault(); finishRowDrag(); });
   row.querySelector(".remove-button").addEventListener("click", () => {
     if (elements.watchlist.children.length <= 1) return showToast("WinTicker needs at least one instrument.", "error");
     row.remove(); renumberRows(); updateAddAvailability(); setDirty();
@@ -107,8 +149,18 @@ function createStockRow(symbol, index) {
   return row;
 }
 
-function renumberRows() { [...elements.watchlist.children].forEach((row, index) => { row.querySelector(".stock-index").textContent = String(index + 1).padStart(2, "0"); }); }
-function updateAddAvailability() { elements.addSymbolButton.disabled = elements.watchlist.children.length >= 10; }
+function renumberRows() {
+  [...elements.watchlist.children].forEach((row, index) => {
+    row.querySelector(".stock-index").textContent = String(index + 1).padStart(2, "0");
+    row.querySelector(".drag-handle").setAttribute("aria-label", `Move ${row.dataset.symbol}, position ${index + 1}`);
+  });
+}
+function updateAddAvailability() {
+  const symbols = currentSymbols();
+  elements.addSymbolButton.disabled = symbols.length >= 10;
+  const sorted = [...symbols].sort((left, right) => left.localeCompare(right, "en", { sensitivity: "base", numeric: true }));
+  elements.sortSymbolsButton.disabled = symbols.length < 2 || symbols.every((symbol, index) => symbol === sorted[index]);
+}
 function renderWatchlist() {
   const symbols = state.settings?.symbols || [];
   elements.watchlist.replaceChildren(...symbols.map(createStockRow)); updateAddAvailability();
@@ -257,6 +309,10 @@ function applySnapshot(snapshot, preserveForm = false) {
 }
 
 elements.addSymbolButton.addEventListener("click", (event) => openInstrumentPicker(null, event.currentTarget));
+elements.sortSymbolsButton.addEventListener("click", () => {
+  const rows = [...elements.watchlist.children].sort((left, right) => left.dataset.symbol.localeCompare(right.dataset.symbol, "en", { sensitivity: "base", numeric: true }));
+  elements.watchlist.replaceChildren(...rows); renumberRows(); updateAddAvailability(); setDirty();
+});
 elements.instrumentCloseButton.addEventListener("click", closeInstrumentPicker); elements.instrumentConfirmButton.addEventListener("click", confirmPickerSelection);
 elements.instrumentModal.addEventListener("mousedown", (event) => { if (event.target === elements.instrumentModal) closeInstrumentPicker(); });
 elements.instrumentSearchInput.addEventListener("input", () => {

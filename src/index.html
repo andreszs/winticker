@@ -37,10 +37,16 @@
             <h1>Your rotating market pins</h1>
             <p>WinTicker cycles through these symbols in the Windows taskbar. Hover the ticker for the latest price, or right-click its tray icon to see the full list.</p>
           </div>
-          <button class="button secondary" id="addSymbolButton" type="button" aria-controls="instrumentModal" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Add instrument
-          </button>
+          <div class="watchlist-actions">
+            <button class="button secondary" id="sortSymbolsButton" type="button" title="Sort instruments alphabetically">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M4 17l3 3 3-3M14 7h6M14 12h5M14 17h4"/></svg>
+              Sort A–Z
+            </button>
+            <button class="button secondary" id="addSymbolButton" type="button" aria-controls="instrumentModal" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Add instrument
+            </button>
+          </div>
         </section>
 
         <section class="watchlist" id="watchlist" aria-label="Tracked instruments"></section>
