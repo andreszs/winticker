@@ -14,6 +14,7 @@ const {
 const { fetchQuotes } = require("../lib/quote-service.cjs");
 const { searchYahooInstruments } = require("../lib/instrument-search.cjs");
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
+const { metricKinds } = require("../lib/metric-sequence.cjs");
 const { buildTapeStrip, quoteWithMarketStatePreview, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
@@ -192,15 +193,9 @@ function compactNumber(value, maximumFractionDigits = 2) {
   return number.toLocaleString("en-US", { maximumFractionDigits });
 }
 
-function metricKinds() {
-  if (settings.metricSequence === "price") return ["price"];
-  if (settings.metricSequence === "percent-price") return ["percent", "price"];
-  if (settings.metricSequence === "market-details") return ["percent", "price", "change", "volume", "range", "session"];
-  return ["percent"];
-}
-
 function metricText(kind, quote) {
   if (!quote) return "—";
+  if (kind === "percent-price") return `${formatPercent(quote)} ${formatPrice(quote)}`;
   if (kind === "price") return formatPrice(quote);
   if (kind === "change") {
     const currency = quote.currency === "USD" ? "$" : `${quote.currency || ""} `;
@@ -213,7 +208,7 @@ function metricText(kind, quote) {
 }
 
 function displayItems() {
-  const kinds = metricKinds();
+  const kinds = metricKinds(settings.metricSequence, settings.displayMode);
   return settings.symbols.flatMap((symbol, symbolIndex) => {
     const quote = quoteWithMarketStatePreview(
       quotes.get(symbol) || null,
