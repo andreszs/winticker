@@ -1,5 +1,5 @@
 const state = {
-  settings: null, quotes: new Map(), instrumentMetadata: new Map(), lastUpdated: null,
+  settings: null, quotes: new Map(), instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
   refreshing: false, dirty: false, settingsSaving: false,
   picker: { items: [], selected: new Map(), filter: "all", query: "", loading: false, replaceRow: null, returnFocus: null, requestId: 0 },
 };
@@ -293,12 +293,31 @@ function renderStatus(errors = 0) {
   if (state.refreshing) label.textContent = "Updating";
   else if (errors > 0 && state.quotes.size === 0) { badge.classList.add("error"); label.textContent = "Offline"; }
   else { badge.classList.add("live"); label.textContent = errors > 0 ? "Partially live" : "Live"; }
-  elements.lastUpdated.textContent = state.lastUpdated ? `Updated ${new Date(state.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for first update";
+  renderRefreshTiming();
+}
+
+function renderRefreshTiming() {
+  const updated = state.lastUpdated
+    ? `Updated ${new Date(state.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : "Waiting for first update";
+  if (state.refreshing) {
+    elements.lastUpdated.textContent = `${updated} · Refreshing now…`;
+    return;
+  }
+  const target = Number(state.nextRefreshAt);
+  if (!Number.isFinite(target)) {
+    elements.lastUpdated.textContent = updated;
+    return;
+  }
+  const totalSeconds = Math.max(0, Math.ceil((target - Date.now()) / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  elements.lastUpdated.textContent = `${updated} · Next refresh in ${minutes}:${seconds}`;
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
   state.settings = snapshot.settings; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
-  state.lastUpdated = snapshot.lastUpdated; state.refreshing = snapshot.refreshing;
+  state.lastUpdated = snapshot.lastUpdated; state.nextRefreshAt = snapshot.nextRefreshAt; state.refreshing = snapshot.refreshing;
   if (!preserveForm || !state.dirty) { renderWatchlist(); renderSettings(); }
   else [...elements.watchlist.children].forEach((row) => {
     const quote = state.quotes.get(row.dataset.symbol); const preview = row.querySelector(".quote-preview");
@@ -360,5 +379,6 @@ elements.saveButton.addEventListener("click", async () => {
 elements.closeButton.addEventListener("click", () => window.winTicker.hideWindow());
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (elements.theme.value === "system") applyTheme("system"); });
 window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
-window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; renderStatus(status.errors || 0); });
+window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; state.nextRefreshAt = status.nextRefreshAt; renderStatus(status.errors || 0); });
 window.winTicker.bootstrap().then((snapshot) => { applySnapshot(snapshot); setDirty(false); }).catch((error) => showToast(error.message || String(error), "error"));
+setInterval(renderRefreshTiming, 1000);

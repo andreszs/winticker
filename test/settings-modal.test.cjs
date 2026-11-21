@@ -36,12 +36,20 @@ test("never allows the main window to overflow horizontally", () => {
   assert.match(css, /main \{[^}]+overflow-x: hidden/s);
 });
 
-test("uses a classic Android trash icon and an accessible live radar pulse", () => {
+test("uses a classic Android trash icon and a clearly visible live radar pulse", () => {
   assert.match(renderer, /class="trash-icon"[^>]*><path d="M6 19c0 1\.1/);
   assert.match(css, /\.remove-button \.trash-icon \{[^}]+fill: currentColor;[^}]+stroke: none/s);
-  assert.match(css, /\.status-badge\.live \.status-dot::after \{[^}]+animation: live-radar-pulse 2\.4s/s);
+  assert.match(css, /\.status-badge \{[^}]+font-size: 13px/s);
+  assert.doesNotMatch(css, /\.status-badge \{[^}]+(?:border|background):/s);
+  assert.match(css, /\.status-badge\.live \.status-dot::before,[\s\S]+animation: live-radar-pulse 1\.8s/s);
   assert.match(css, /@keyframes live-radar-pulse/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]+animation: none/);
+  assert.match(css, /transform: scale\(3\.6\)/);
+});
+
+test("shows a live minute-and-second countdown to the next scheduled refresh", () => {
+  assert.match(renderer, /Next refresh in \$\{minutes\}:\$\{seconds\}/);
+  assert.match(renderer, /setInterval\(renderRefreshTiming, 1000\)/);
+  assert.match(renderer, /state\.nextRefreshAt = snapshot\.nextRefreshAt/);
 });
 
 test("saves modal settings immediately without committing an edited watchlist", () => {

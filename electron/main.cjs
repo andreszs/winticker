@@ -44,6 +44,7 @@ let nextQuoteRefreshAt = new Map();
 let currentIndex = 0;
 let animationTimer = null;
 let refreshTimer = null;
+let nextAutomaticRefreshAt = null;
 let refreshing = false;
 let quitting = false;
 let lastUpdated = null;
@@ -416,6 +417,7 @@ function snapshot() {
     quotes: settings.symbols.map((symbol) => quotes.get(symbol) || { symbol, error: quoteErrors.get(symbol) || null }),
     refreshing,
     lastUpdated,
+    nextRefreshAt: nextAutomaticRefreshAt,
   };
 }
 
@@ -430,7 +432,7 @@ async function refreshQuotes(options = {}) {
   refreshing = true;
   dueSymbols.forEach((symbol) => quoteErrors.delete(symbol));
   rebuildTrayMenu();
-  send("status:updated", { refreshing: true, lastUpdated });
+  send("status:updated", { refreshing: true, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt });
   try {
     const results = await fetchQuotes(dueSymbols, { showExtendedHours: settings.showExtendedHours });
     let successful = 0;
@@ -463,7 +465,7 @@ async function refreshQuotes(options = {}) {
     updateTray();
     const data = snapshot();
     send("quotes:updated", data);
-    send("status:updated", { refreshing: false, lastUpdated, errors: quoteErrors.size });
+    send("status:updated", { refreshing: false, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
   }
   return snapshot();
 }
@@ -532,15 +534,20 @@ function scheduleAnimation() {
 
 function startTimers() {
   if (animationTimer) clearTimeout(animationTimer);
-  if (refreshTimer) clearInterval(refreshTimer);
   resetAnimation();
   scheduleAnimation();
-  refreshTimer = setInterval(() => void refreshQuotes(), settings.refreshMinutes * 60_000);
+  restartRefreshTimer();
 }
 
 function restartRefreshTimer() {
   if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => void refreshQuotes(), settings.refreshMinutes * 60_000);
+  const intervalMs = settings.refreshMinutes * 60_000;
+  nextAutomaticRefreshAt = Date.now() + intervalMs;
+  refreshTimer = setInterval(() => {
+    nextAutomaticRefreshAt = Date.now() + intervalMs;
+    send("status:updated", { refreshing, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
+    void refreshQuotes();
+  }, intervalMs);
 }
 
 function showWindow() {
