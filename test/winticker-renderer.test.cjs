@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildTapeStrip, fontFor, layoutTicker, matrixBlockCursor, matrixSessionLamp, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg, sessionState } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, fontFor, isAlwaysOpenInstrument, layoutTicker, marketStatusState, matrixBlockCursor, matrixMarketStatus, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -58,42 +58,49 @@ test("draws classic filled triangles from physical matrix dots", () => {
   assert.doesNotMatch(`${up}${down}${neutral}`, /<polygon|<path/);
 });
 
-test("uses a distinct matrix lamp for open, extended and closed sessions", () => {
-  const layout = { pitch: 4, activeDot: 3 };
-  const palette = { session: "#ffbd5d", neutral: "#a5adb8" };
-  const open = matrixSessionLamp("open", 1, 20, layout, palette, "screen");
-  const extended = matrixSessionLamp("extended", 1, 20, layout, palette, "screen");
-  const closed = matrixSessionLamp("closed", 1, 20, layout, palette, "screen");
-  assert.equal((open.match(/<rect/g) || []).length, 5);
-  assert.equal((extended.match(/<rect/g) || []).length, 4);
-  assert.equal((closed.match(/<rect/g) || []).length, 4);
-  assert.match(open, /data-session="open"/);
-  assert.match(extended, /data-session="extended"/);
-  assert.match(closed, /data-session="closed"/);
-  assert.match(open, /#ffbd5d/);
-  assert.match(closed, /#a5adb8/);
-  assert.match(closed, /opacity="0\.46"/);
+test("draws every Yahoo market state as a large, distinct dot-matrix icon", () => {
+  const layout = { pitch: 4, activeDot: 3, chartColumns: 14, chartRows: 10 };
+  const colors = {
+    REGULAR: "#39f58a", PRE: "#ffd84d", PREPRE: "#78dfff",
+    POST: "#ff922e", POSTPOST: "#b77aff", CLOSED: "#ffd45c",
+  };
+  const icons = Object.entries(colors).map(([state, color]) => {
+    const icon = matrixMarketStatus({ marketState: state, instrumentType: "EQUITY" }, layout, "screen");
+    assert.match(icon, new RegExp(`data-market-state="${state}"`));
+    assert.match(icon, new RegExp(color));
+    assert.match(icon, /y="1"/);
+    assert.match(icon, /y="33"/);
+    assert.doesNotMatch(icon, /<circle|<polygon|<path/);
+    return icon;
+  });
+  assert.equal(new Set(icons).size, 6);
 });
 
-test("maps Yahoo session names without conflating them with price direction", () => {
-  assert.equal(sessionState({ session: "REGULAR", changePercent: -2 }), "open");
-  assert.equal(sessionState({ session: "PRE", changePercent: 2 }), "extended");
-  assert.equal(sessionState({ marketState: "POST" }), "extended");
-  assert.equal(sessionState({ session: "CLOSED" }), "closed");
-  assert.equal(sessionState(null), "unknown");
+test("uses Yahoo marketState directly without deriving status from session data", () => {
+  assert.equal(marketStatusState({ marketState: "REGULAR", session: "CLOSED" }), "REGULAR");
+  assert.equal(marketStatusState({ marketState: "POST", session: "REGULAR" }), "POST");
+  assert.equal(marketStatusState({ session: "PRE" }), null);
+  assert.equal(marketStatusState(null), null);
 });
 
-test("renders the session lamp before the white symbol in cards and tape", () => {
-  const openQuote = { ...quote, session: "REGULAR" };
-  const closedQuote = { ...quote, session: "CLOSED" };
-  const open = renderDeskBandSvg({ quote: openQuote, symbol: "AAPL", percent: "+1.25%", theme: "dark" });
-  const closed = renderDeskBandSvg({ quote: closedQuote, symbol: "AAPL", percent: "+1.25%", theme: "dark" });
+test("renders the selected market indicator in rotating cards and continuous tape", () => {
+  const openQuote = { ...quote, marketState: "REGULAR", instrumentType: "EQUITY" };
+  const card = renderDeskBandSvg({ quote: openQuote, symbol: "AAPL", percent: "+1.25%", theme: "dark" });
   const tape = buildTapeStrip({ items: [{ quote: openQuote, symbol: "AAPL", metric: "1.25%" }] });
-  assert.match(open, /data-session="open"/);
-  assert.match(open, /#ffbd5d/);
-  assert.match(open, /fill="#f4f7fb"/);
-  assert.match(closed, /data-session="closed"/);
-  assert.match(tape.svg, /data-session="open"/);
+  assert.match(card, /data-market-state="REGULAR"/);
+  assert.match(card, /#39f58a/);
+  assert.match(card, /fill="#f4f7fb"/);
+  assert.match(tape.svg, /data-market-state="REGULAR"/);
+});
+
+test("omits market indicators for cryptocurrency and explicitly continuous instruments", () => {
+  const crypto = { ...quote, marketState: "REGULAR", instrumentType: "CRYPTOCURRENCY" };
+  const continuous = { ...quote, marketState: "REGULAR", tradesContinuously: true };
+  assert.equal(isAlwaysOpenInstrument(crypto), true);
+  assert.equal(marketStatusState(crypto), null);
+  assert.equal(marketStatusState(continuous), null);
+  assert.doesNotMatch(renderDeskBandSvg({ quote: crypto, symbol: "BTC-USD", percent: "+1.25%" }), /market-status-indicator/);
+  assert.doesNotMatch(buildTapeStrip({ items: [{ quote: crypto, symbol: "BTC-USD", metric: "1.25%" }] }).svg, /market-status-indicator/);
 });
 
 test("builds one transparent repeating strip for native continuous tape animation", () => {
@@ -200,6 +207,7 @@ test("moves each mini graph with its complete rotating quote card", () => {
     next: { quote: nextQuote, symbol: "MSFT", metric: "2.00%" },
     transition: "vertical",
     transitionScope: "quote",
+    companionDisplay: "price-chart",
     graphMode: "fixed",
     progress: 0.5,
     width: 335,

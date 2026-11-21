@@ -228,7 +228,7 @@ function resetAnimation() {
     transitionSteps: TRANSITION_STEPS[settings.transition] || 1,
     inTransition: false,
     tapeOffsetCells: 0,
-    graphReveal: settings.graphMode === "animated" ? 0 : 1,
+    graphReveal: settings.companionDisplay === "price-chart" && settings.graphMode === "animated" ? 0 : 1,
     pulseUntil: animation.pulseUntil || 0,
     activeTransition: settings.transition,
     previewPending: false,
@@ -262,6 +262,7 @@ function frameOptions() {
     pulse,
     mode: settings.displayMode,
     transition: animation.activeTransition,
+    companionDisplay: settings.companionDisplay,
     graphMode: settings.graphMode,
     graphReveal: animation.graphReveal,
     tapeOffsetCells: animation.tapeOffsetCells,
@@ -501,7 +502,7 @@ function advanceAnimation() {
       render = true;
     }
   }
-  if (settings.graphMode === "animated" && animation.graphReveal < 1) {
+  if (settings.companionDisplay === "price-chart" && settings.graphMode === "animated" && animation.graphReveal < 1) {
     animation.graphReveal = Math.min(1, animation.graphReveal + 1 / 14);
     render = true;
   }
@@ -611,6 +612,7 @@ function registerIpc() {
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
     const graphModeChanged = previous.graphMode !== next.graphMode;
+    const companionDisplayChanged = previous.companionDisplay !== next.companionDisplay;
     settings = next;
     for (const symbol of [...nextQuoteRefreshAt.keys()]) {
       if (!settings.symbols.includes(symbol)) nextQuoteRefreshAt.delete(symbol);
@@ -635,7 +637,8 @@ function registerIpc() {
       if (holdChanged && !animation.inTransition && !animation.previewPending) {
         animation.holdRemainingMs = settings.holdSeconds * 1000;
       }
-      if (graphModeChanged && settings.graphMode === "animated") animation.graphReveal = 0;
+      if ((graphModeChanged || companionDisplayChanged)
+        && settings.companionDisplay === "price-chart" && settings.graphMode === "animated") animation.graphReveal = 0;
       if (transitionChanged && settings.displayMode === "rotate") {
         requestTransitionPreview(animation, settings.transition);
       }

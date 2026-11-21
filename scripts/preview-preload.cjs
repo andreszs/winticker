@@ -15,6 +15,7 @@ const sample = {
     motionSpeed: "classic",
     holdSeconds: 5,
     scrollDirection: "left",
+    companionDisplay: "market-status",
     graphMode: "fixed",
     metricSequence: "percent",
     separator: "diamond",
