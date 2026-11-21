@@ -90,7 +90,7 @@ function closeSettings() {
 }
 
 function currentSymbols() { return [...elements.watchlist.children].map((row) => row.dataset.symbol).filter(Boolean); }
-function removeIcon() { return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M8 7l1 13h6l1-13M10 11v5M14 11v5"/></svg>`; }
+function removeIcon() { return `<svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12Zm2-10h8v10H8V9Zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5Z"/></svg>`; }
 function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="3.2"/></svg>`; }
 function instrumentName(symbol) { return state.quotes.get(symbol)?.shortName || state.instrumentMetadata.get(symbol)?.name || symbol; }
 

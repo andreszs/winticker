@@ -33,6 +33,14 @@ test("never allows the main window to overflow horizontally", () => {
   assert.match(css, /main \{[^}]+overflow-x: hidden/s);
 });
 
+test("uses a classic Android trash icon and an accessible live radar pulse", () => {
+  assert.match(renderer, /class="trash-icon"[^>]*><path d="M6 19c0 1\.1/);
+  assert.match(css, /\.remove-button \.trash-icon \{[^}]+fill: currentColor;[^}]+stroke: none/s);
+  assert.match(css, /\.status-badge\.live \.status-dot::after \{[^}]+animation: live-radar-pulse 2\.4s/s);
+  assert.match(css, /@keyframes live-radar-pulse/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]+animation: none/);
+});
+
 test("saves modal settings immediately without committing an edited watchlist", () => {
   assert.match(renderer, /saveSettings\(settingsPayload\(\[\.\.\.state\.settings\.symbols\]\)\)/);
   assert.match(renderer, /elements\.settingsButton\.addEventListener\("click", openSettings\)/);
