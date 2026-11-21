@@ -13,7 +13,7 @@ test("opens settings from an ADB Device Suite-style gear button", () => {
   assert.match(html, /class="modal-backdrop" id="settingsModal"[^>]+hidden/);
   assert.match(html, /class="modal settings-modal"[^>]+role="dialog"/);
   assert.match(html, /<span class="eyebrow">APPLICATION<\/span><h2 id="settingsTitle">Settings<\/h2>/);
-  for (const id of ["displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "companionDisplay", "graphMode", "metricSequence", "separator", "pauseOnHover", "pulseOnUpdate", "brightness"]) {
+  for (const id of ["displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "companionDisplay", "previewMarketStates", "graphMode", "metricSequence", "separator", "pauseOnHover", "pulseOnUpdate", "brightness"]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
 });

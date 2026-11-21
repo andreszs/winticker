@@ -56,6 +56,7 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(defaults.motionSpeed, "classic");
   assert.equal(defaults.holdSeconds, 5);
   assert.equal(defaults.companionDisplay, "market-status");
+  assert.equal(defaults.previewMarketStates, false);
   assert.equal(defaults.graphMode, "fixed");
   assert.equal(defaults.metricSequence, "percent");
   assert.equal(defaults.separator, "diamond");
@@ -65,7 +66,7 @@ test("normalizes genuine matrix motion and content options", () => {
 
   const customized = normalizeSettings({
     displayMode: "tape", transition: "dissolve", motionSpeed: "fast", holdSeconds: 8,
-    scrollDirection: "right", companionDisplay: "price-chart", graphMode: "animated",
+    scrollDirection: "right", companionDisplay: "price-chart", previewMarketStates: true, graphMode: "animated",
     metricSequence: "market-details", separator: "bar", pauseOnHover: false,
     pulseOnUpdate: false, brightness: "bright",
   });
@@ -75,6 +76,7 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(customized.holdSeconds, 8);
   assert.equal(customized.scrollDirection, "right");
   assert.equal(customized.companionDisplay, "price-chart");
+  assert.equal(customized.previewMarketStates, true);
   assert.equal(customized.graphMode, "animated");
   assert.equal(customized.metricSequence, "market-details");
   assert.equal(customized.separator, "bar");

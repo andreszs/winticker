@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildTapeStrip, fontFor, isAlwaysOpenInstrument, layoutTicker, marketStatusState, matrixBlockCursor, matrixMarketStatus, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, fontFor, isAlwaysOpenInstrument, layoutTicker, marketStatusState, matrixBlockCursor, matrixMarketStatus, matrixTriangle, quoteWithMarketStatePreview, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -99,6 +99,15 @@ test("uses Yahoo marketState directly without deriving status from session data"
   assert.equal(marketStatusState({ marketState: "POST", session: "REGULAR" }), "POST");
   assert.equal(marketStatusState({ session: "PRE" }), null);
   assert.equal(marketStatusState(null), null);
+});
+
+test("cycles all six states only when explicit preview is enabled", () => {
+  const original = { marketState: "CLOSED", instrumentType: "CRYPTOCURRENCY", exchange: "CCC" };
+  assert.equal(quoteWithMarketStatePreview(original, 0, false), original);
+  const states = Array.from({ length: 6 }, (_, index) => (
+    marketStatusState(quoteWithMarketStatePreview(original, index, true))
+  ));
+  assert.deepEqual(states, ["REGULAR", "PRE", "PREPRE", "POST", "POSTPOST", "CLOSED"]);
 });
 
 test("renders the selected market indicator in rotating cards and continuous tape", () => {

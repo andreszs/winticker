@@ -14,7 +14,7 @@ const {
 const { fetchQuotes } = require("../lib/quote-service.cjs");
 const { searchYahooInstruments } = require("../lib/instrument-search.cjs");
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
-const { buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, quoteWithMarketStatePreview, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -213,7 +213,11 @@ function metricText(kind, quote) {
 function displayItems() {
   const kinds = metricKinds();
   return settings.symbols.flatMap((symbol, symbolIndex) => {
-    const quote = quotes.get(symbol) || null;
+    const quote = quoteWithMarketStatePreview(
+      quotes.get(symbol) || null,
+      symbolIndex,
+      settings.previewMarketStates && settings.companionDisplay === "market-status",
+    );
     return kinds.map((kind) => ({ symbol, symbolIndex, quote, kind, metric: metricText(kind, quote) }));
   });
 }
