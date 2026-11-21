@@ -116,7 +116,7 @@ function windowIcon() {
 }
 
 function formatPrice(quote) {
-  if (!quote) return "Waiting for quote";
+  if (!quote || !Number.isFinite(Number(quote.price))) return "Waiting for quote";
   const currency = quote.currency === "USD" ? "$" : `${quote.currency} `;
   const decimals = quote.price >= 100 ? 2 : quote.price >= 1 ? 2 : 4;
   return `${currency}${quote.price.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;

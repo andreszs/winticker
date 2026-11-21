@@ -103,6 +103,7 @@ test("uses Yahoo marketState directly without deriving status from session data"
 
 test("cycles all six states only when explicit preview is enabled", () => {
   const original = { marketState: "CLOSED", instrumentType: "CRYPTOCURRENCY", exchange: "CCC" };
+  assert.equal(quoteWithMarketStatePreview(null, 0, true), null);
   assert.equal(quoteWithMarketStatePreview(original, 0, false), original);
   const states = Array.from({ length: 6 }, (_, index) => (
     marketStatusState(quoteWithMarketStatePreview(original, index, true))
