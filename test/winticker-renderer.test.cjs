@@ -98,7 +98,7 @@ test("draws detailed filled triangles from physical matrix dots", () => {
   assert.doesNotMatch(`${up}${down}${neutral}`, /<polygon|<path/);
 });
 
-test("draws every Yahoo market state as a detailed, distinct dot-matrix icon", () => {
+test("draws every Yahoo market state as a compact, distinct dot-matrix icon", () => {
   const layout = { pitch: 2, activeDot: 1, chartColumns: 19, chartRows: 14 };
   const colors = {
     REGULAR: "#39f58a", PRE: "#ffd84d", PREPRE: "#78dfff",
@@ -109,11 +109,11 @@ test("draws every Yahoo market state as a detailed, distinct dot-matrix icon", (
     assert.match(icon, new RegExp(`data-market-state="${state}"`));
     assert.match(icon, new RegExp(color));
     assert.match(icon, /width="1" height="1"/);
-    assert.ok((icon.match(/<rect/g) || []).length >= 70);
+    assert.ok((icon.match(/<rect/g) || []).length >= 30);
     const xs = [...icon.matchAll(/ x="(\d+)"/g)].map((match) => Number(match[1]));
     const ys = [...icon.matchAll(/ y="(\d+)"/g)].map((match) => Number(match[1]));
-    assert.ok(Math.max(...xs) <= 37);
-    assert.ok(Math.max(...ys) <= 25);
+    assert.ok(Math.max(...xs) - Math.min(...xs) + 1 <= 25);
+    assert.ok(Math.max(...ys) - Math.min(...ys) + 1 <= 17);
     assert.doesNotMatch(icon, /<circle|<polygon|<path/);
     return icon;
   });
