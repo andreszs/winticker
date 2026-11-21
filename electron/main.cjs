@@ -79,7 +79,9 @@ function legacySettingsPath() {
 
 function loadSettings() {
   try {
-    settings = normalizeSettings(JSON.parse(fs.readFileSync(settingsPath(), "utf8")));
+    const storedSettings = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
+    settings = normalizeSettings(storedSettings);
+    if (Object.hasOwn(storedSettings, "separator")) persistSettings();
   } catch {
     try {
       settings = normalizeSettings(JSON.parse(fs.readFileSync(legacySettingsPath(), "utf8")));
@@ -271,7 +273,6 @@ function frameOptions() {
     graphReveal: animation.graphReveal,
     tapeOffsetCells: animation.tapeOffsetCells,
     scrollDirection: settings.scrollDirection,
-    separator: settings.separator,
     showTitle: settings.showTitle,
     showExtendedHours: settings.showExtendedHours,
     brightness: settings.brightness,

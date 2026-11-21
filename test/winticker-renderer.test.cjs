@@ -340,11 +340,13 @@ test("supports column wipe, cell dissolve and continuous tape without moving the
   ];
   const wipe = renderAnimatedDeskBandSvg({ current: items[0], next: items[1], transition: "wipe", progress: 0.5 });
   const dissolve = renderAnimatedDeskBandSvg({ current: items[0], next: items[1], transition: "dissolve", progress: 0.5 });
-  const tape = renderAnimatedDeskBandSvg({ mode: "tape", items, tapeOffsetCells: 3, separator: "diamond" });
+  const tape = renderAnimatedDeskBandSvg({ mode: "tape", items, tapeOffsetCells: 3 });
+  const legacySeparator = renderAnimatedDeskBandSvg({ mode: "tape", items, tapeOffsetCells: 3, separator: "bar" });
   assert.match(wipe, /id="newWipe"/);
   assert.match(dissolve, /id="newDots"/);
   assert.match(tape, /clip-path="url\(#textClip\)"/);
   assert.match(tape, /<clipPath id="textClip"><rect x="1"/);
+  assert.equal(legacySeparator, tape);
   for (const svg of [wipe, dissolve, tape]) assert.match(svg, /<rect x="1" y="1" width="1" height="1"/);
 });
 

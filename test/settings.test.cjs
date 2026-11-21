@@ -59,7 +59,7 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(defaults.previewMarketStates, false);
   assert.equal(defaults.graphMode, "fixed");
   assert.equal(defaults.metricSequence, "percent");
-  assert.equal(defaults.separator, "diamond");
+  assert.equal(Object.hasOwn(defaults, "separator"), false);
   assert.equal(defaults.pauseOnHover, true);
   assert.equal(defaults.pulseOnUpdate, true);
   assert.equal(defaults.brightness, "standard");
@@ -79,7 +79,7 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(customized.previewMarketStates, true);
   assert.equal(customized.graphMode, "animated");
   assert.equal(customized.metricSequence, "market-details");
-  assert.equal(customized.separator, "bar");
+  assert.equal(Object.hasOwn(customized, "separator"), false);
   assert.equal(customized.pauseOnHover, false);
   assert.equal(customized.pulseOnUpdate, false);
   assert.equal(customized.brightness, "bright");

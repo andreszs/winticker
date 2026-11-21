@@ -19,7 +19,6 @@ const sample = {
     previewMarketStates: false,
     graphMode: "fixed",
     metricSequence: "percent",
-    separator: "diamond",
     pauseOnHover: true,
     pulseOnUpdate: true,
     brightness: "standard",

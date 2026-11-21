@@ -20,8 +20,7 @@ const elements = {
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
   holdSeconds: document.querySelector("#holdSeconds"), scrollDirection: document.querySelector("#scrollDirection"),
   companionDisplay: document.querySelector("#companionDisplay"), previewMarketStates: document.querySelector("#previewMarketStates"), graphMode: document.querySelector("#graphMode"), metricSequence: document.querySelector("#metricSequence"),
-  separator: document.querySelector("#separator"), pauseOnHover: document.querySelector("#pauseOnHover"),
-  pulseOnUpdate: document.querySelector("#pulseOnUpdate"), brightness: document.querySelector("#brightness"),
+  pauseOnHover: document.querySelector("#pauseOnHover"), pulseOnUpdate: document.querySelector("#pulseOnUpdate"), brightness: document.querySelector("#brightness"),
   statusBadge: document.querySelector("#statusBadge"), lastUpdated: document.querySelector("#lastUpdated"), toast: document.querySelector("#toast"),
 };
 
@@ -74,7 +73,7 @@ function setSettingsBusy(busy) {
 function updateSettingsAvailability() {
   const tape = elements.displayMode.value === "tape";
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
-  elements.separator.disabled = !tape; elements.companionDisplay.disabled = false;
+  elements.companionDisplay.disabled = false;
   elements.previewMarketStates.disabled = elements.companionDisplay.value !== "market-status";
   elements.graphMode.disabled = tape || elements.companionDisplay.value !== "price-chart";
 }
@@ -268,7 +267,7 @@ function renderSettings() {
   }
   elements.displayMode.value = state.settings.displayMode; elements.transition.value = state.settings.transition; elements.motionSpeed.value = state.settings.motionSpeed;
   elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection; elements.companionDisplay.value = state.settings.companionDisplay; elements.graphMode.value = state.settings.graphMode;
-  elements.metricSequence.value = state.settings.metricSequence; elements.separator.value = state.settings.separator; elements.brightness.value = state.settings.brightness;
+  elements.metricSequence.value = state.settings.metricSequence; elements.brightness.value = state.settings.brightness;
   updateSettingsAvailability(); applyTheme(state.settings.theme);
 }
 
@@ -277,7 +276,7 @@ function settingsPayload(symbols) {
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
     showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
-    companionDisplay: elements.companionDisplay.value, previewMarketStates: elements.previewMarketStates.classList.contains("on"), graphMode: elements.graphMode.value, metricSequence: elements.metricSequence.value, separator: elements.separator.value,
+    companionDisplay: elements.companionDisplay.value, previewMarketStates: elements.previewMarketStates.classList.contains("on"), graphMode: elements.graphMode.value, metricSequence: elements.metricSequence.value,
     pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on"), brightness: elements.brightness.value };
 }
 
@@ -335,7 +334,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.graphMode, elements.metricSequence, elements.separator, elements.brightness]
+[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.graphMode, elements.metricSequence, elements.brightness]
   .forEach((control) => control.addEventListener("change", saveModalSettings));
 elements.companionDisplay.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.displayMode.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
