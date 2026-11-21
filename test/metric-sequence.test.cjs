@@ -1,14 +1,18 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { metricKinds } = require("../lib/metric-sequence.cjs");
+const { metricGroups } = require("../lib/metric-sequence.cjs");
 
 test("groups percentage and price into one continuous-tape item", () => {
-  assert.deepEqual(metricKinds("percent-price", "tape"), ["percent-price"]);
-  assert.deepEqual(metricKinds("percent-price", "rotate"), ["percent", "price"]);
+  assert.deepEqual(metricGroups("percent-price", "tape"), [["percent", "price"]]);
+  assert.deepEqual(metricGroups("percent-price", "rotate"), [["percent"], ["price"]]);
 });
 
-test("keeps the remaining metric sequences unchanged", () => {
-  assert.deepEqual(metricKinds("percent", "tape"), ["percent"]);
-  assert.deepEqual(metricKinds("price", "tape"), ["price"]);
-  assert.deepEqual(metricKinds("market-details", "tape"), ["percent", "price", "change", "volume", "range", "session"]);
+test("reduces market essentials and groups them only in continuous tape", () => {
+  assert.deepEqual(metricGroups("market-details", "tape"), [["percent", "price", "change", "volume"]]);
+  assert.deepEqual(metricGroups("market-details", "rotate"), [["percent"], ["price"], ["change"], ["volume"]]);
+});
+
+test("keeps single metric selections as one item", () => {
+  assert.deepEqual(metricGroups("percent", "tape"), [["percent"]]);
+  assert.deepEqual(metricGroups("price", "rotate"), [["price"]]);
 });

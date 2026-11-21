@@ -27,6 +27,12 @@ test("matches the reference modal geometry and backdrop treatment", () => {
   assert.match(css, /\.setting-row \{[^}]+min-height: 66px/s);
 });
 
+test("never allows the main window to overflow horizontally", () => {
+  assert.match(css, /html, body \{[^}]+overflow-x: hidden/s);
+  assert.match(css, /\.app-shell \{[^}]+overflow-x: hidden/s);
+  assert.match(css, /main \{[^}]+overflow-x: hidden/s);
+});
+
 test("saves modal settings immediately without committing an edited watchlist", () => {
   assert.match(renderer, /saveSettings\(settingsPayload\(\[\.\.\.state\.settings\.symbols\]\)\)/);
   assert.match(renderer, /elements\.settingsButton\.addEventListener\("click", openSettings\)/);

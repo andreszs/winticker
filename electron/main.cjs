@@ -14,7 +14,7 @@ const {
 const { fetchQuotes } = require("../lib/quote-service.cjs");
 const { searchYahooInstruments } = require("../lib/instrument-search.cjs");
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
-const { metricKinds } = require("../lib/metric-sequence.cjs");
+const { metricGroups } = require("../lib/metric-sequence.cjs");
 const { buildTapeStrip, quoteWithMarketStatePreview, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
@@ -195,27 +195,30 @@ function compactNumber(value, maximumFractionDigits = 2) {
 
 function metricText(kind, quote) {
   if (!quote) return "—";
-  if (kind === "percent-price") return `${formatPercent(quote)} ${formatPrice(quote)}`;
   if (kind === "price") return formatPrice(quote);
   if (kind === "change") {
     const currency = quote.currency === "USD" ? "$" : `${quote.currency || ""} `;
     return `CHG ${currency}${compactNumber(Math.abs(quote.change), 2)}`;
   }
   if (kind === "volume") return `VOL ${compactNumber(quote.volume, 1)}`;
-  if (kind === "range") return `L${compactNumber(quote.dayLow, 2)} H${compactNumber(quote.dayHigh, 2)}`;
-  if (kind === "session") return String(quote.session || quote.marketState || "CLOSED").toUpperCase();
   return formatPercent(quote);
 }
 
 function displayItems() {
-  const kinds = metricKinds(settings.metricSequence, settings.displayMode);
+  const groups = metricGroups(settings.metricSequence, settings.displayMode);
   return settings.symbols.flatMap((symbol, symbolIndex) => {
     const quote = quoteWithMarketStatePreview(
       quotes.get(symbol) || null,
       symbolIndex,
       settings.previewMarketStates && settings.companionDisplay === "market-status",
     );
-    return kinds.map((kind) => ({ symbol, symbolIndex, quote, kind, metric: metricText(kind, quote) }));
+    return groups.map((kinds) => ({
+      symbol,
+      symbolIndex,
+      quote,
+      kind: kinds.join("-"),
+      metric: kinds.map((kind) => metricText(kind, quote)).join(" "),
+    }));
   });
 }
 
