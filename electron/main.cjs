@@ -17,7 +17,7 @@ const { fetchQuotes } = require("../lib/quote-service.cjs");
 const { searchYahooInstruments } = require("../lib/instrument-search.cjs");
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
-const { buildTapeStrip, quoteWithMarketStatePreview, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -80,7 +80,6 @@ let animation = {
   transitionSteps: 1,
   inTransition: false,
   tapeOffsetCells: 0,
-  graphReveal: 1,
   pulseUntil: 0,
   activeTransition: "vertical",
   previewPending: false,
@@ -108,7 +107,7 @@ function loadSettings() {
   try {
     const storedSettings = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
     settings = normalizeSettings(storedSettings);
-    if (Object.hasOwn(storedSettings, "separator") || Object.hasOwn(storedSettings, "brightness")) persistSettings();
+    if (["separator", "brightness", "companionDisplay", "previewMarketStates", "graphMode"].some((key) => Object.hasOwn(storedSettings, key))) persistSettings();
   } catch {
     try {
       settings = normalizeSettings(JSON.parse(fs.readFileSync(legacySettingsPath(), "utf8")));
@@ -306,11 +305,7 @@ function displayItems() {
   const groups = metricGroups(settings.metricSequence, settings.displayMode);
   return settings.symbols.flatMap((symbol, symbolIndex) => {
     const failure = quoteErrors.get(symbol) || null;
-    const quote = quoteWithMarketStatePreview(
-      quotes.get(symbol) || null,
-      symbolIndex,
-      settings.previewMarketStates && settings.companionDisplay === "market-status",
-    );
+    const quote = quotes.get(symbol) || null;
     if (failure) {
       return [{
         symbol,
@@ -347,7 +342,6 @@ function resetAnimation() {
     transitionSteps: TRANSITION_STEPS[settings.transition] || 1,
     inTransition: false,
     tapeOffsetCells: 0,
-    graphReveal: settings.companionDisplay === "price-chart" && settings.graphMode === "animated" ? 0 : 1,
     pulseUntil: animation.pulseUntil || 0,
     activeTransition: settings.transition,
     previewPending: false,
@@ -383,9 +377,6 @@ function frameOptions() {
     alertPhase: alertActive ? Math.floor(Date.now() / 650) % 2 : 0,
     mode: alertActive ? "rotate" : settings.displayMode,
     transition: animation.activeTransition,
-    companionDisplay: settings.companionDisplay,
-    graphMode: settings.graphMode,
-    graphReveal: animation.graphReveal,
     tapeOffsetCells: animation.tapeOffsetCells,
     scrollDirection: settings.scrollDirection,
     showTitle: settings.showTitle,
@@ -445,9 +436,6 @@ function queueDeskBandFrame() {
 
 function writeDeskBandState(symbol, quote, error = null, alertId = null) {
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
-  const series = Array.isArray(quote?.series)
-    ? quote.series.map((point) => `${Math.trunc(point.time)},${Number(point.price).toFixed(5)}`).join(";")
-    : "";
   const fields = [
     symbol,
     quote ? formatPrice(quote) : "—",
@@ -461,7 +449,7 @@ function writeDeskBandState(symbol, quote, error = null, alertId = null) {
     quote?.regularStart || "",
     quote?.regularEnd || "",
     settings.showExtendedHours ? "1" : "0",
-    series,
+    "",
     settings.pauseOnHover ? "1" : "0",
     alertId ? "rotate" : settings.displayMode,
     settings.scrollDirection,
@@ -736,7 +724,6 @@ function advanceAnimation() {
       animation.inTransition = false;
       animation.transitionStep = 0;
       animation.holdRemainingMs = settings.holdSeconds * 1000;
-      animation.graphReveal = 1;
       settleTransitionPreview(animation);
       currentIndex = items[animation.itemIndex]?.symbolIndex || 0;
       const item = items[animation.itemIndex];
@@ -756,10 +743,6 @@ function advanceAnimation() {
       beginTransition(settings.transition);
       render = true;
     }
-  }
-  if (settings.companionDisplay === "price-chart" && settings.graphMode === "animated" && animation.graphReveal < 1) {
-    animation.graphReveal = Math.min(1, animation.graphReveal + 1 / 14);
-    render = true;
   }
   if (settings.pulseOnUpdate && Date.now() < animation.pulseUntil) render = true;
   if (render) queueDeskBandFrame();
@@ -943,8 +926,6 @@ function registerIpc() {
     const transitionChanged = previous.transition !== next.transition;
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
-    const graphModeChanged = previous.graphMode !== next.graphMode;
-    const companionDisplayChanged = previous.companionDisplay !== next.companionDisplay;
     settings = next;
     if (symbolsChanged) {
       const removedAlerts = alerts.filter((alert) => !settings.symbols.includes(alert.symbol));
@@ -978,8 +959,6 @@ function registerIpc() {
       if (holdChanged && !animation.inTransition && !animation.previewPending) {
         animation.holdRemainingMs = settings.holdSeconds * 1000;
       }
-      if ((graphModeChanged || companionDisplayChanged)
-        && settings.companionDisplay === "price-chart" && settings.graphMode === "animated") animation.graphReveal = 0;
       if (transitionChanged && settings.displayMode === "rotate") {
         requestTransitionPreview(animation, settings.transition);
       }

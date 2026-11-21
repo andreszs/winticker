@@ -66,9 +66,6 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(defaults.transition, "vertical");
   assert.equal(defaults.motionSpeed, "classic");
   assert.equal(defaults.holdSeconds, 5);
-  assert.equal(defaults.companionDisplay, "market-status");
-  assert.equal(defaults.previewMarketStates, false);
-  assert.equal(defaults.graphMode, "fixed");
   assert.equal(defaults.metricSequence, "percent");
   assert.equal(Object.hasOwn(defaults, "separator"), false);
   assert.equal(defaults.pauseOnHover, true);
@@ -86,23 +83,22 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(customized.motionSpeed, "fast");
   assert.equal(customized.holdSeconds, 8);
   assert.equal(customized.scrollDirection, "right");
-  assert.equal(customized.companionDisplay, "price-chart");
-  assert.equal(customized.previewMarketStates, true);
-  assert.equal(customized.graphMode, "animated");
   assert.equal(customized.metricSequence, "market-details");
   assert.equal(Object.hasOwn(customized, "separator"), false);
   assert.equal(customized.pauseOnHover, false);
   assert.equal(customized.pulseOnUpdate, false);
   assert.equal(Object.hasOwn(customized, "brightness"), false);
 
-  const withoutCompanion = normalizeSettings({ companionDisplay: "none", graphMode: "fixed" });
-  assert.equal(withoutCompanion.companionDisplay, "none");
-  const migratedHiddenChart = normalizeSettings({ companionDisplay: "price-chart", graphMode: "hidden" });
-  assert.equal(migratedHiddenChart.companionDisplay, "none");
-  assert.equal(migratedHiddenChart.graphMode, "fixed");
 });
 
 test("drops the retired brightness preference", () => {
   assert.equal(Object.hasOwn(normalizeSettings({ brightness: "dim" }), "brightness"), false);
   assert.equal(Object.hasOwn(normalizeSettings({ brightness: "bright" }), "brightness"), false);
+});
+
+test("drops retired graph and market-state preview preferences", () => {
+  const settings = normalizeSettings({ companionDisplay: "none", previewMarketStates: true, graphMode: "animated" });
+  assert.equal(Object.hasOwn(settings, "companionDisplay"), false);
+  assert.equal(Object.hasOwn(settings, "previewMarketStates"), false);
+  assert.equal(Object.hasOwn(settings, "graphMode"), false);
 });

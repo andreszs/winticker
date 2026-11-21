@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { downsampleSeries, fetchQuotes, parseYahooQuote } = require("../lib/quote-service.cjs");
+const { fetchQuotes, parseYahooQuote } = require("../lib/quote-service.cjs");
 
 test("parses a Yahoo chart response and calculates daily change", () => {
   const quote = parseYahooQuote("AAPL", {
@@ -37,7 +37,7 @@ test("rejects a response without a market price", () => {
   assert.throws(() => parseYahooQuote("NOPE", { chart: { result: [] } }), /No quote data/);
 });
 
-test("builds an intraday series and filters extended-hours points when disabled", () => {
+test("uses the latest extended-hours price only when enabled", () => {
   const payload = {
     chart: { result: [{
       meta: {
@@ -57,19 +57,11 @@ test("builds an intraday series and filters extended-hours points when disabled"
   assert.equal(extended.session, "POST");
   assert.equal(extended.price, 104);
   assert.equal(extended.volume, 100);
-  assert.deepEqual(extended.series.map((point) => point.time), [150, 250, 350, 450]);
+  assert.equal(Object.hasOwn(extended, "series"), false);
 
   const regular = parseYahooQuote("TEST", payload, new Date(450_000), { showExtendedHours: false });
   assert.equal(regular.price, 103);
-  assert.deepEqual(regular.series.map((point) => point.time), [250, 350]);
-});
-
-test("downsamples long series while retaining the first and last points", () => {
-  const points = Array.from({ length: 200 }, (_, index) => ({ time: index, price: index }));
-  const result = downsampleSeries(points, 20);
-  assert.equal(result.length, 20);
-  assert.deepEqual(result[0], points[0]);
-  assert.deepEqual(result.at(-1), points.at(-1));
+  assert.equal(Object.hasOwn(regular, "series"), false);
 });
 
 test("preserves HTTP status and Retry-After metadata for scheduling", async () => {

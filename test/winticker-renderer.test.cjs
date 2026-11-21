@@ -1,20 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const sharp = require("sharp");
-const { buildTapeStrip, fontFor, isAlwaysOpenInstrument, layoutTicker, marketStatusState, matrixBlockCursor, matrixMarketStatus, matrixTriangle, quoteWithMarketStatePreview, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, fontFor, layoutTicker, marketStatusState, matrixBlockCursor, matrixMarketStatus, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
   changePercent: 1.25,
+  marketState: "REGULAR",
   session: "POST",
   regularStart: 200,
   regularEnd: 400,
-  series: [
-    { time: 100, price: 100 },
-    { time: 250, price: 103 },
-    { time: 350, price: 101 },
-    { time: 450, price: 105 },
-  ],
 };
 
 test("uses Matrix Sans Screen as its only display font", () => {
@@ -95,7 +90,7 @@ test("moves the status icon and quote left enough to fit the full Reliance price
     fixedCompanionWidth: true,
     companionColumns: 13,
   });
-  assert.equal(layout.chartColumns, 13);
+  assert.equal(layout.companionColumns, 13);
   assert.equal(layout.textStart, 27);
   assert.equal(layout.total, 286);
   assert.ok(layout.total <= layout.width);
@@ -108,7 +103,6 @@ test("aligns every sharp source dot with the inactive background matrix", () => 
     symbol: "RELIANCE.NS",
     price: "$1530.40",
     showPercentage: false,
-    companionDisplay: "market-status",
     width: 289,
     height: 28,
   });
@@ -133,7 +127,7 @@ test("draws detailed filled triangles from physical matrix dots", () => {
 });
 
 test("draws the supplied 9x7 market icons cell-for-cell with their reference colors", () => {
-  const layout = { pitch: 2, activeDot: 1, chartColumns: 13, chartRows: 14 };
+  const layout = { pitch: 2, activeDot: 1, companionColumns: 13, companionRows: 14 };
   const dotColors = {
     c: "#78e4c7", y: "#f1c73c", o: "#f1922c", r: "#f1653a",
     m: "#d44275", p: "#9257d4", b: "#95bbf2",
@@ -145,6 +139,7 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
     POST: [".........", "...rrr...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", ".p.p.p.p.", "........."],
     POSTPOST: ["...bbb...", "..bb.....", ".bb...y..", ".bb..yyy.", ".bb...y..", "..bb.....", "...bbb..."],
     CLOSED: ["....bbb..", "...bb....", "..bb.....", "..bb.....", "..bb.....", "...bb....", "....bbb.."],
+    UNKNOWN: ["...bbb...", "..bb.bb..", ".....bb..", "....bb...", "...bb....", ".........", "...bb...."],
   };
   const icons = Object.entries(patterns).map(([state, pattern]) => {
     const icon = matrixMarketStatus({ marketState: state, instrumentType: "EQUITY" }, layout, "screen");
@@ -156,24 +151,14 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
     assert.doesNotMatch(icon, /<circle|<polygon|<path/);
     return icon;
   });
-  assert.equal(new Set(icons).size, 6);
+  assert.equal(new Set(icons).size, 7);
 });
 
 test("uses Yahoo marketState directly without deriving status from session data", () => {
   assert.equal(marketStatusState({ marketState: "REGULAR", session: "CLOSED" }), "REGULAR");
   assert.equal(marketStatusState({ marketState: "POST", session: "REGULAR" }), "POST");
-  assert.equal(marketStatusState({ session: "PRE" }), null);
-  assert.equal(marketStatusState(null), null);
-});
-
-test("cycles all six states only when explicit preview is enabled", () => {
-  const original = { marketState: "CLOSED", instrumentType: "CRYPTOCURRENCY", exchange: "CCC" };
-  assert.equal(quoteWithMarketStatePreview(null, 0, true), null);
-  assert.equal(quoteWithMarketStatePreview(original, 0, false), original);
-  const states = Array.from({ length: 6 }, (_, index) => (
-    marketStatusState(quoteWithMarketStatePreview(original, index, true))
-  ));
-  assert.deepEqual(states, ["REGULAR", "PRE", "PREPRE", "POST", "POSTPOST", "CLOSED"]);
+  assert.equal(marketStatusState({ session: "PRE" }), "UNKNOWN");
+  assert.equal(marketStatusState(null), "UNKNOWN");
 });
 
 test("renders the selected market indicator in rotating cards and continuous tape", () => {
@@ -186,14 +171,13 @@ test("renders the selected market indicator in rotating cards and continuous tap
   assert.match(tape.svg, /data-market-state="REGULAR"/);
 });
 
-test("omits market indicators for cryptocurrency and explicitly continuous instruments", () => {
+test("always renders the real provider state for cryptocurrency and continuous instruments", () => {
   const crypto = { ...quote, marketState: "REGULAR", instrumentType: "CRYPTOCURRENCY" };
   const continuous = { ...quote, marketState: "REGULAR", tradesContinuously: true };
-  assert.equal(isAlwaysOpenInstrument(crypto), true);
-  assert.equal(marketStatusState(crypto), null);
-  assert.equal(marketStatusState(continuous), null);
-  assert.doesNotMatch(renderDeskBandSvg({ quote: crypto, symbol: "BTC-USD", percent: "+1.25%" }), /market-status-indicator/);
-  assert.doesNotMatch(buildTapeStrip({ items: [{ quote: crypto, symbol: "BTC-USD", metric: "1.25%" }] }).svg, /market-status-indicator/);
+  assert.equal(marketStatusState(crypto), "REGULAR");
+  assert.equal(marketStatusState(continuous), "REGULAR");
+  assert.match(renderDeskBandSvg({ quote: crypto, symbol: "BTC-USD", percent: "+1.25%" }), /data-market-state="REGULAR"/);
+  assert.match(buildTapeStrip({ items: [{ quote: crypto, symbol: "BTC-USD", metric: "1.25%" }] }).svg, /data-market-state="REGULAR"/);
 });
 
 test("builds one transparent repeating strip for native continuous tape animation", () => {
@@ -264,7 +248,6 @@ test("moves only the metric during a vertical transition within the same symbol"
     next: items[1],
     transition: "vertical",
     progress: 0.5,
-    graphMode: "fixed",
     width: 335,
     height: 40,
   });
@@ -282,37 +265,31 @@ test("keeps the full-card vertical transition when the symbol changes", () => {
     next: { quote: { ...quote, symbol: "MSFT" }, symbol: "MSFT", metric: "2.00%" },
     transition: "vertical",
     progress: 0.5,
-    graphMode: "fixed",
   });
   assert.doesNotMatch(svg, /id="metricTransition"/);
   const outgoing = svg.match(/<g transform="translate\(0 -20\)">([\s\S]*?)<\/g><g transform=/)?.[1] || "";
   assert.match(outgoing, /<rect/);
 });
 
-test("moves each mini graph with its complete rotating quote card", () => {
+test("moves each market-state icon with its complete rotating quote card", () => {
   const nextQuote = {
     ...quote,
     symbol: "MSFT",
     changePercent: -2,
-    series: quote.series.map((point) => ({ ...point, price: 210 - point.price })),
+    marketState: "POST",
   };
   const svg = renderAnimatedDeskBandSvg({
     current: { quote, symbol: "AAPL", metric: "1.25%" },
     next: { quote: nextQuote, symbol: "MSFT", metric: "2.00%" },
     transition: "vertical",
-    transitionScope: "quote",
-    companionDisplay: "price-chart",
-    graphMode: "fixed",
     progress: 0.5,
     width: 335,
     height: 40,
   });
   const outgoing = svg.match(/<g transform="translate\(0 -20\)">([\s\S]*?)<\/g><g transform=/)?.[1] || "";
   const incoming = svg.match(/<g transform="translate\(0 20\)">([\s\S]*?)<\/g><\/g>/)?.[1] || "";
-  assert.match(outgoing, /#42d986/);
-  assert.match(incoming, /#ff5f72/);
-  assert.match(outgoing, /x="1"/);
-  assert.match(incoming, /x="1"/);
+  assert.match(outgoing, /data-market-state="REGULAR"/);
+  assert.match(incoming, /data-market-state="POST"/);
 });
 
 test("draws a solid DOS-style matrix cursor at the column wipe boundary", () => {
@@ -327,7 +304,6 @@ test("draws a solid DOS-style matrix cursor at the column wipe boundary", () => 
     next: { quote: { ...quote, changePercent: -2 }, symbol: "MSFT", metric: "2.00%" },
     transition: "wipe",
     progress: 0.5,
-    graphMode: "fixed",
   });
   assert.match(wipe, /<g id="wipeCursor">/);
   assert.ok(wipe.indexOf('id="wipeCursor"') > wipe.indexOf('clip-path="url(#newWipe)"'));
@@ -350,37 +326,21 @@ test("supports column wipe, cell dissolve and continuous tape without moving the
   for (const svg of [wipe, dissolve, tape]) assert.match(svg, /<rect x="1" y="1" width="1" height="1"/);
 });
 
-test("continuous tape respects price chart and no-companion selections", () => {
-  const tapeWithChart = renderAnimatedDeskBandSvg({
-    mode: "tape",
-    companionDisplay: "price-chart",
-    graphMode: "animated",
-    graphReveal: 1,
-    items: [{ quote, symbol: "AAPL", metric: "1.25%" }],
-    tapeOffsetCells: 2,
-  });
-  const tapeWithoutCompanion = renderAnimatedDeskBandSvg({
-    mode: "tape",
-    companionDisplay: "none",
-    items: [{ quote: { ...quote, marketState: "REGULAR", instrumentType: "EQUITY" }, symbol: "AAPL", metric: "1.25%" }],
-  });
-  const stripWithChart = buildTapeStrip({
-    companionDisplay: "price-chart",
-    graphMode: "fixed",
-    items: [{ quote, symbol: "AAPL", metric: "1.25%" }],
-  });
-  assert.match(tapeWithChart, /#7192ad/);
-  assert.match(stripWithChart.svg, /#7192ad/);
-  assert.doesNotMatch(tapeWithoutCompanion, /#7192ad|market-status-indicator/);
+test("retired companion options cannot hide the market-state indicator", () => {
+  const item = { quote: { ...quote, marketState: "REGULAR" }, symbol: "AAPL", metric: "1.25%" };
+  const ordinary = renderAnimatedDeskBandSvg({ mode: "tape", items: [item] });
+  const retiredNone = renderAnimatedDeskBandSvg({ mode: "tape", companionDisplay: "none", items: [item] });
+  const retiredChart = renderAnimatedDeskBandSvg({ mode: "tape", companionDisplay: "price-chart", graphMode: "animated", items: [item] });
+  assert.equal(retiredNone, ordinary);
+  assert.equal(retiredChart, ordinary);
+  assert.match(ordinary, /data-market-state="REGULAR"/);
 });
 
-test("rotating cards reserve no companion space when none is selected", () => {
-  const noCompanion = renderAnimatedDeskBandSvg({
-    companionDisplay: "none",
-    current: { quote: { ...quote, marketState: "REGULAR", instrumentType: "EQUITY" }, symbol: "AAPL", metric: "1.25%" },
-  });
-  assert.doesNotMatch(noCompanion, /#7192ad|market-status-indicator/);
-  assert.match(noCompanion, /<clipPath id="textClip"><rect x="1"/);
+test("unknown and missing provider states still render an explicit indicator", () => {
+  const unknown = renderAnimatedDeskBandSvg({ current: { quote: { ...quote, marketState: "HALTED" }, symbol: "AAPL", metric: "1.25%" } });
+  const missing = renderAnimatedDeskBandSvg({ current: { quote: null, symbol: "AAPL", metric: "—" } });
+  assert.match(unknown, /data-market-state="UNKNOWN"/);
+  assert.match(missing, /data-market-state="UNKNOWN"/);
 });
 
 test("keeps matrix brightness at the standard level", () => {
@@ -394,12 +354,12 @@ test("renders a fixed matrix bell and alternating alert colors", () => {
   const first = renderAnimatedDeskBandSvg({
     current: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
     next: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
-    companionDisplay: "none", alertPhase: 0,
+    alertPhase: 0,
   });
   const second = renderAnimatedDeskBandSvg({
     current: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
     next: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
-    companionDisplay: "none", alertPhase: 1,
+    alertPhase: 1,
   });
   assert.match(first, /class="price-alert-bell"/);
   assert.match(first, /#ffd54a/);
@@ -410,7 +370,6 @@ test("renders a matrix warning and HTTP error text for failed quotes", () => {
   const svg = renderAnimatedDeskBandSvg({
     current: { quote, symbol: "AAPL", metric: "ERR 429", errorActive: true, errorStatus: 429 },
     next: { quote, symbol: "AAPL", metric: "ERR 429", errorActive: true, errorStatus: 429 },
-    companionDisplay: "none",
   });
   assert.match(svg, /class="quote-error-indicator"/);
   assert.match(svg, /#ffbd5d/);

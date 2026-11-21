@@ -25,7 +25,7 @@ const elements = {
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
   holdSeconds: document.querySelector("#holdSeconds"), scrollDirection: document.querySelector("#scrollDirection"),
-  companionDisplay: document.querySelector("#companionDisplay"), previewMarketStates: document.querySelector("#previewMarketStates"), graphMode: document.querySelector("#graphMode"), metricSequence: document.querySelector("#metricSequence"),
+  metricSequence: document.querySelector("#metricSequence"),
   pauseOnHover: document.querySelector("#pauseOnHover"), pulseOnUpdate: document.querySelector("#pulseOnUpdate"),
   statusBadge: document.querySelector("#statusBadge"), footerStatus: document.querySelector("#footerStatus"), footerStatusIndicator: document.querySelector("#footerStatusIndicator"),
   lastUpdated: document.querySelector("#lastUpdated"), updateDownload: document.querySelector("#updateDownload"), appVersion: document.querySelector("#appVersion"), repositoryLink: document.querySelector("#repositoryLink"), toast: document.querySelector("#toast"),
@@ -131,9 +131,6 @@ function setSettingsBusy(busy) {
 function updateSettingsAvailability() {
   const tape = elements.displayMode.value === "tape";
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
-  elements.companionDisplay.disabled = false;
-  elements.previewMarketStates.disabled = elements.companionDisplay.value !== "market-status";
-  elements.graphMode.disabled = elements.companionDisplay.value !== "price-chart";
 }
 
 function updateRefreshWarnings() {
@@ -462,11 +459,11 @@ function confirmPickerSelection() {
 
 function renderSettings() {
   elements.refreshMinutes.value = String(state.settings.refreshMinutes); elements.theme.value = state.settings.theme;
-  for (const [control, enabled] of [[elements.launchAtLogin, state.settings.launchAtLogin], [elements.showTitle, state.settings.showTitle], [elements.showExtendedHours, state.settings.showExtendedHours], [elements.previewMarketStates, state.settings.previewMarketStates], [elements.pauseOnHover, state.settings.pauseOnHover], [elements.pulseOnUpdate, state.settings.pulseOnUpdate]]) {
+  for (const [control, enabled] of [[elements.launchAtLogin, state.settings.launchAtLogin], [elements.showTitle, state.settings.showTitle], [elements.showExtendedHours, state.settings.showExtendedHours], [elements.pauseOnHover, state.settings.pauseOnHover], [elements.pulseOnUpdate, state.settings.pulseOnUpdate]]) {
     control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled));
   }
   elements.displayMode.value = state.settings.displayMode; elements.transition.value = state.settings.transition; elements.motionSpeed.value = state.settings.motionSpeed;
-  elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection; elements.companionDisplay.value = state.settings.companionDisplay; elements.graphMode.value = state.settings.graphMode;
+  elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection;
   elements.metricSequence.value = state.settings.metricSequence;
   updateSettingsAvailability(); applyTheme(state.settings.theme); renderThemeToggle(state.settings.theme);
   updateRefreshWarnings();
@@ -477,7 +474,7 @@ function settingsPayload(symbols) {
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
     showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
-    companionDisplay: elements.companionDisplay.value, previewMarketStates: elements.previewMarketStates.classList.contains("on"), graphMode: elements.graphMode.value, metricSequence: elements.metricSequence.value,
+    metricSequence: elements.metricSequence.value,
     pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on") };
 }
 
@@ -618,10 +615,9 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.graphMode, elements.metricSequence]
+[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.metricSequence]
   .forEach((control) => control.addEventListener("change", saveModalSettings));
 elements.refreshMinutes.addEventListener("change", updateRefreshWarnings);
-elements.companionDisplay.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.displayMode.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.theme.addEventListener("change", () => { applyTheme(elements.theme.value); renderThemeToggle(elements.theme.value); void saveModalSettings(); });
 elements.themeToggleButton.addEventListener("click", () => {
@@ -631,7 +627,7 @@ elements.themeToggleButton.addEventListener("click", () => {
   elements.theme.value = next; applyTheme(next); renderThemeToggle(next); void saveModalSettings();
 });
 function bindSavedToggle(control) { control.addEventListener("click", () => { const enabled = !control.classList.contains("on"); control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled)); void saveModalSettings(); }); }
-[elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.previewMarketStates, elements.pauseOnHover, elements.pulseOnUpdate].forEach(bindSavedToggle);
+[elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.pauseOnHover, elements.pulseOnUpdate].forEach(bindSavedToggle);
 
 elements.refreshButton.addEventListener("click", async () => {
   state.refreshing = true; renderStatus();

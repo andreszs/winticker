@@ -14,15 +14,13 @@ test("opens settings from an ADB Device Suite-style gear button", () => {
   assert.match(html, /class="modal-backdrop" id="settingsModal"[^>]+hidden/);
   assert.match(html, /class="modal settings-modal"[^>]+role="dialog"/);
   assert.match(html, /<span class="eyebrow">APPLICATION<\/span><h2 id="settingsTitle">Settings<\/h2>/);
-  for (const id of ["displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "companionDisplay", "previewMarketStates", "graphMode", "metricSequence", "pauseOnHover", "pulseOnUpdate"]) {
+  for (const id of ["displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "metricSequence", "pauseOnHover", "pulseOnUpdate"]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.doesNotMatch(html, /id="brightness"|Matrix brightness/);
+  assert.doesNotMatch(html, /id="brightness"|Matrix brightness|id="companionDisplay"|Quote companion|id="previewMarketStates"|Preview market states|id="graphMode"|Mini graph|Price Chart/);
   assert.doesNotMatch(html, /Tape separator|id="separator"/);
   assert.doesNotMatch(renderer, /elements\.separator/);
-  assert.match(html, /<option value="none">None<\/option>/);
-  assert.doesNotMatch(html, /<option value="hidden">Hidden<\/option>/);
-  assert.match(renderer, /elements\.graphMode\.disabled = elements\.companionDisplay\.value !== "price-chart"/);
+  assert.doesNotMatch(renderer, /companionDisplay|previewMarketStates|graphMode/);
 });
 
 test("matches the reference modal geometry and backdrop treatment", () => {
