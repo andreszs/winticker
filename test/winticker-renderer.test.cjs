@@ -27,7 +27,7 @@ test("renders an exact-size transparent Matrix Sans Screen frame", () => {
   assert.match(svg, /width="335" height="40"/);
   assert.match(svg, /shape-rendering="geometricPrecision"/);
   assert.doesNotMatch(svg, /<path d=/);
-  assert.match(svg, /<rect[^>]+width="3" height="3"[^>]+fill="#42d986"/);
+  assert.match(svg, /<rect[^>]+width="1" height="1"[^>]+fill="#42d986"/);
   assert.doesNotMatch(svg, /<polygon/);
   assert.match(svg, /#42d986/);
   assert.doesNotMatch(svg, /<rect[^>]+fill="#[0-9a-f]+"[^>]+width="335"[^>]+height="40"/i);
@@ -42,42 +42,64 @@ test("always renders square physical matrix dots", () => {
 test("fits the Bloomberg-style one-line ticker into the native surface", () => {
   const font = fontFor("screen");
   const layout = layoutTicker(335, 40, font, "GOOGL", "2.02%");
-  assert.equal(layout.pitch, 4);
-  assert.equal(layout.fontSize, 40);
+  assert.equal(layout.pitch, 2);
+  assert.equal(layout.activeDot, 1);
+  assert.equal(layout.fontSize, 20);
   assert.ok(layout.total <= 335);
 });
 
-test("uses large physical text dots and a crisp compact grid only when width requires it", () => {
+test("uses one crisp high-resolution matrix grid at every ticker width", () => {
   const font = fontFor();
   const wide = layoutTicker(335, 40, font, "NVDA", "$125.53", "fixed", { fixedCompanionWidth: true });
   const compact = layoutTicker(261, 40, font, "NVDA", "$125.53", "fixed", { fixedCompanionWidth: true });
-  assert.equal(wide.fontSize, 40);
-  assert.equal(compact.fontSize, 35);
+  assert.equal(wide.fontSize, 20);
+  assert.equal(compact.fontSize, 20);
+  assert.equal(wide.pitch, 2);
+  assert.equal(compact.pitch, 2);
   assert.ok(wide.total <= 335);
   assert.ok(compact.total <= 261);
 
   const quoteWithState = { ...quote, marketState: "CLOSED", instrumentType: "EQUITY" };
   const wideSvg = renderDeskBandSvg({ quote: quoteWithState, symbol: "NVDA", price: "$125.53", showPercentage: false, width: 335 });
   const compactSvg = renderDeskBandSvg({ quote: quoteWithState, symbol: "NVDA", price: "$125.53", showPercentage: false, width: 261 });
-  assert.match(wideSvg, /width="3" height="3" fill="#f4f7fb"/);
-  assert.match(compactSvg, /width="2" height="2" fill="#f4f7fb"/);
+  assert.match(wideSvg, /width="1" height="1" fill="#f4f7fb"/);
+  assert.match(compactSvg, /width="1" height="1" fill="#f4f7fb"/);
   assert.doesNotMatch(`${wideSvg}${compactSvg}`, /<path d=/);
 });
 
-test("draws classic filled triangles from physical matrix dots", () => {
-  const layout = { pitch: 4, activeDot: 3 };
+test("aligns every lit pixel with the inactive background matrix", () => {
+  const alignedQuote = { ...quote, changePercent: 0, marketState: "PRE", instrumentType: "EQUITY" };
+  const svg = renderDeskBandSvg({
+    quote: alignedQuote,
+    symbol: "RELIANCE.NS",
+    price: "$1530.40",
+    showPercentage: false,
+    companionDisplay: "market-status",
+    width: 289,
+    height: 28,
+  });
+  const dots = [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="1" height="1"/g)];
+  assert.ok(dots.length > 100);
+  dots.forEach(([, x, y]) => {
+    assert.equal(Number(x) % 2, 1);
+    assert.equal(Number(y) % 2, 1);
+  });
+});
+
+test("draws detailed filled triangles from physical matrix dots", () => {
+  const layout = { pitch: 2, activeDot: 1 };
   const up = matrixTriangle("up", 1, 20, layout, "#0f0", "screen");
   const down = matrixTriangle("down", 1, 20, layout, "#f00", "screen");
   const neutral = matrixTriangle("neutral", 1, 20, layout, "#aaa", "screen");
-  assert.equal((up.match(/<rect/g) || []).length, 9);
-  assert.equal((down.match(/<rect/g) || []).length, 9);
-  assert.equal((neutral.match(/<rect/g) || []).length, 9);
+  assert.equal((up.match(/<rect/g) || []).length, 16);
+  assert.equal((down.match(/<rect/g) || []).length, 16);
+  assert.equal((neutral.match(/<rect/g) || []).length, 16);
   assert.notEqual(up, down);
   assert.doesNotMatch(`${up}${down}${neutral}`, /<polygon|<path/);
 });
 
-test("draws every Yahoo market state as a large, distinct dot-matrix icon", () => {
-  const layout = { pitch: 4, activeDot: 3, chartColumns: 14, chartRows: 10 };
+test("draws every Yahoo market state as a detailed, distinct dot-matrix icon", () => {
+  const layout = { pitch: 2, activeDot: 1, chartColumns: 19, chartRows: 14 };
   const colors = {
     REGULAR: "#39f58a", PRE: "#ffd84d", PREPRE: "#78dfff",
     POST: "#ff922e", POSTPOST: "#b77aff", CLOSED: "#ffd45c",
@@ -86,8 +108,12 @@ test("draws every Yahoo market state as a large, distinct dot-matrix icon", () =
     const icon = matrixMarketStatus({ marketState: state, instrumentType: "EQUITY" }, layout, "screen");
     assert.match(icon, new RegExp(`data-market-state="${state}"`));
     assert.match(icon, new RegExp(color));
-    assert.match(icon, /y="1"/);
-    assert.match(icon, /y="33"/);
+    assert.match(icon, /width="1" height="1"/);
+    assert.ok((icon.match(/<rect/g) || []).length >= 70);
+    const xs = [...icon.matchAll(/ x="(\d+)"/g)].map((match) => Number(match[1]));
+    const ys = [...icon.matchAll(/ y="(\d+)"/g)].map((match) => Number(match[1]));
+    assert.ok(Math.max(...xs) <= 37);
+    assert.ok(Math.max(...ys) <= 25);
     assert.doesNotMatch(icon, /<circle|<polygon|<path/);
     return icon;
   });
@@ -140,7 +166,7 @@ test("builds one transparent repeating strip for native continuous tape animatio
     ],
   });
   assert.equal(strip.height, 40);
-  assert.equal(strip.pitch, 4);
+  assert.equal(strip.pitch, 2);
   assert.equal(strip.width % strip.pitch, 0);
   assert.match(strip.svg, new RegExp(`width="${strip.width}" height="40"`));
   assert.doesNotMatch(strip.svg, /fill="#8e9aa8" opacity="0\.16"/);
@@ -207,7 +233,7 @@ test("moves only the metric during a vertical transition within the same symbol"
   assert.match(transition, /translate\(0 -20\)/);
   assert.match(transition, /translate\(0 20\)/);
   assert.doesNotMatch(transition, /#7192ad/);
-  assert.match(transition, /<rect[^>]+width="3" height="3"/);
+  assert.match(transition, /<rect[^>]+width="1" height="1"/);
   assert.match(svg.slice(0, svg.indexOf('id="metricTransition"')), /#42d986/);
 });
 
