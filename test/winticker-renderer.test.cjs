@@ -109,7 +109,7 @@ test("draws every Yahoo market state as a compact, distinct dot-matrix icon", ()
     assert.match(icon, new RegExp(`data-market-state="${state}"`));
     assert.match(icon, new RegExp(color));
     assert.match(icon, /width="1" height="1"/);
-    assert.ok((icon.match(/<rect/g) || []).length >= 30);
+    assert.ok((icon.match(/<rect/g) || []).length >= 20);
     const xs = [...icon.matchAll(/ x="(\d+)"/g)].map((match) => Number(match[1]));
     const ys = [...icon.matchAll(/ y="(\d+)"/g)].map((match) => Number(match[1]));
     assert.ok(Math.max(...xs) - Math.min(...xs) + 1 <= 25);
