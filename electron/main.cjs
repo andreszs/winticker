@@ -12,6 +12,8 @@ const {
   Tray,
 } = require("electron");
 const { fetchQuotes } = require("../lib/quote-service.cjs");
+const { searchYahooInstruments } = require("../lib/instrument-search.cjs");
+const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
@@ -37,6 +39,7 @@ let tray = null;
 let settings = { ...DEFAULT_SETTINGS, symbols: [...DEFAULT_SETTINGS.symbols] };
 let quotes = new Map();
 let quoteErrors = new Map();
+let nextQuoteRefreshAt = new Map();
 let currentIndex = 0;
 let animationTimer = null;
 let refreshTimer = null;
@@ -392,7 +395,7 @@ function rebuildTrayMenu() {
     { type: "separator" },
     ...quoteItems,
     { type: "separator" },
-    { label: refreshing ? "Refreshing quotes…" : "Refresh now", enabled: !refreshing, click: () => void refreshQuotes() },
+    { label: refreshing ? "Refreshing quotes…" : "Refresh now", enabled: !refreshing, click: () => void refreshQuotes({ force: true }) },
     { label: "Settings", click: showWindow },
     { type: "separator" },
     { label: "Quit WinTicker", click: () => { quitting = true; app.quit(); } },
@@ -412,14 +415,20 @@ function snapshot() {
   };
 }
 
-async function refreshQuotes() {
+async function refreshQuotes(options = {}) {
   if (refreshing) return snapshot();
+  const force = options.force === true;
+  const now = Date.now();
+  const dueSymbols = settings.symbols.filter((symbol) => (
+    force || !quotes.has(symbol) || now >= (nextQuoteRefreshAt.get(symbol) || 0)
+  ));
+  if (!dueSymbols.length) return snapshot();
   refreshing = true;
-  quoteErrors.clear();
+  dueSymbols.forEach((symbol) => quoteErrors.delete(symbol));
   rebuildTrayMenu();
   send("status:updated", { refreshing: true, lastUpdated });
   try {
-    const results = await fetchQuotes(settings.symbols, { showExtendedHours: settings.showExtendedHours });
+    const results = await fetchQuotes(dueSymbols, { showExtendedHours: settings.showExtendedHours });
     let successful = 0;
     let priceChanged = false;
     for (const result of results) {
@@ -427,15 +436,24 @@ async function refreshQuotes() {
         const previous = quotes.get(result.quote.symbol);
         if (previous && previous.price !== result.quote.price) priceChanged = true;
         quotes.set(result.quote.symbol, result.quote);
+        nextQuoteRefreshAt.set(result.quote.symbol, nextMarketRefreshAt(result.quote, {
+          now,
+          refreshMinutes: settings.refreshMinutes,
+          showExtendedHours: settings.showExtendedHours,
+        }));
         successful += 1;
       } else {
         quoteErrors.set(result.symbol, result.error);
+        nextQuoteRefreshAt.set(result.symbol, now + Math.max(5, settings.refreshMinutes) * 60_000);
       }
     }
     if (successful) lastUpdated = new Date().toISOString();
     if (priceChanged) animation.pulseUntil = Date.now() + 900;
   } catch (error) {
-    for (const symbol of settings.symbols) quoteErrors.set(symbol, error.message || String(error));
+    for (const symbol of dueSymbols) {
+      quoteErrors.set(symbol, error.message || String(error));
+      nextQuoteRefreshAt.set(symbol, now + Math.max(5, settings.refreshMinutes) * 60_000);
+    }
   } finally {
     refreshing = false;
     updateTray();
@@ -575,7 +593,8 @@ function applyLoginSetting() {
 
 function registerIpc() {
   ipcMain.handle("app:bootstrap", () => snapshot());
-  ipcMain.handle("quotes:refresh", () => refreshQuotes());
+  ipcMain.handle("quotes:refresh", () => refreshQuotes({ force: true }));
+  ipcMain.handle("instruments:search", (_event, query) => searchYahooInstruments(query));
   ipcMain.handle("window:hide", () => {
     hideToTray(mainWindow);
   });
@@ -593,6 +612,19 @@ function registerIpc() {
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
     const graphModeChanged = previous.graphMode !== next.graphMode;
     settings = next;
+    for (const symbol of [...nextQuoteRefreshAt.keys()]) {
+      if (!settings.symbols.includes(symbol)) nextQuoteRefreshAt.delete(symbol);
+    }
+    if (refreshIntervalChanged) {
+      const now = Date.now();
+      for (const [symbol, quote] of quotes) {
+        nextQuoteRefreshAt.set(symbol, nextMarketRefreshAt(quote, {
+          now,
+          refreshMinutes: settings.refreshMinutes,
+          showExtendedHours: settings.showExtendedHours,
+        }));
+      }
+    }
     currentIndex = Math.min(currentIndex, settings.symbols.length - 1);
     persistSettings();
     applyLoginSetting();
@@ -609,7 +641,7 @@ function registerIpc() {
       }
     }
     updateTray();
-    if (refreshRequired) await refreshQuotes();
+    if (refreshRequired) await refreshQuotes({ force: true });
     return snapshot();
   });
 }
@@ -629,5 +661,5 @@ app.whenReady().then(() => {
   writeDeskBandState(currentSymbol(), null, "Loading quote…");
   createWindow(!startHidden);
   startTimers();
-  void refreshQuotes();
+  void refreshQuotes({ force: true });
 });

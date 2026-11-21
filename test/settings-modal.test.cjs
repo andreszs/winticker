@@ -30,3 +30,14 @@ test("saves modal settings immediately without committing an edited watchlist", 
   assert.match(renderer, /elements\.settingsButton\.addEventListener\("click", openSettings\)/);
   assert.match(renderer, /event\.key === "Escape"/);
 });
+
+test("provides a searchable, filtered Yahoo instrument picker", () => {
+  assert.match(html, /id="instrumentModal"[^>]+hidden/);
+  assert.match(html, /id="instrumentSearchInput"/);
+  for (const type of ["all", "equity", "etf", "index", "currency", "cryptocurrency"]) {
+    assert.match(html, new RegExp(`data-type="${type}"`));
+  }
+  assert.match(renderer, /searchInstruments\(query\)/);
+  assert.match(renderer, /Add selected/);
+  assert.doesNotMatch(renderer, /class="symbol-input"/);
+});

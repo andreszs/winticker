@@ -15,6 +15,8 @@ test("parses a Yahoo chart response and calculates daily change", () => {
           currency: "USD",
           shortName: "Apple Inc.",
           fullExchangeName: "NasdaqGS",
+          instrumentType: "EQUITY",
+          exchangeTimezoneName: "America/New_York",
           marketState: "REGULAR",
         },
       }],
@@ -26,6 +28,8 @@ test("parses a Yahoo chart response and calculates daily change", () => {
   assert.equal(quote.dayHigh, 212);
   assert.equal(quote.dayLow, 198);
   assert.equal(quote.volume, 1234567);
+  assert.equal(quote.instrumentType, "EQUITY");
+  assert.equal(quote.exchangeTimezone, "America/New_York");
   assert.equal(quote.fetchedAt, "2026-11-20T12:00:00.000Z");
 });
 

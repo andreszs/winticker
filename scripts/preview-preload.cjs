@@ -33,10 +33,25 @@ const sample = {
   lastUpdated: new Date().toISOString(),
 };
 
+const sampleInstruments = [
+  { symbol: "AAPL", name: "Apple Inc.", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+  { symbol: "MSFT", name: "Microsoft Corporation", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+  { symbol: "NVDA", name: "NVIDIA Corporation", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+  { symbol: "SPY", name: "State Street SPDR S&P 500 ETF Trust", type: "etf", typeLabel: "ETF", exchange: "NYSEArca", currency: "USD" },
+  { symbol: "QQQ", name: "Invesco QQQ Trust", type: "etf", typeLabel: "ETF", exchange: "NASDAQ", currency: "USD" },
+  { symbol: "^GSPC", name: "S&P 500", type: "index", typeLabel: "Index", exchange: "SNP", currency: "USD" },
+  { symbol: "EURUSD=X", name: "EUR/USD", type: "currency", typeLabel: "Currency", exchange: "CCY", currency: "USD" },
+  { symbol: "BTC-USD", name: "Bitcoin USD", type: "cryptocurrency", typeLabel: "Crypto", exchange: "CCC", currency: "USD" },
+];
+
 contextBridge.exposeInMainWorld("winTicker", {
   bootstrap: async () => sample,
   saveSettings: async () => sample,
   refreshQuotes: async () => sample,
+  searchInstruments: async (query = "") => {
+    const term = String(query).trim().toLowerCase();
+    return sampleInstruments.filter((item) => !term || item.symbol.toLowerCase().includes(term) || item.name.toLowerCase().includes(term));
+  },
   hideWindow: async () => undefined,
   onQuotesUpdated: () => () => undefined,
   onStatusUpdated: () => () => undefined,

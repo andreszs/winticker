@@ -1,45 +1,37 @@
 const state = {
-  settings: null,
-  quotes: new Map(),
-  lastUpdated: null,
-  refreshing: false,
-  dirty: false,
-  settingsSaving: false,
+  settings: null, quotes: new Map(), instrumentMetadata: new Map(), lastUpdated: null,
+  refreshing: false, dirty: false, settingsSaving: false,
+  picker: { items: [], selected: new Map(), filter: "all", query: "", loading: false, replaceRow: null, returnFocus: null, requestId: 0 },
 };
 
 const elements = {
-  watchlist: document.querySelector("#watchlist"),
-  addSymbolButton: document.querySelector("#addSymbolButton"),
-  refreshButton: document.querySelector("#refreshButton"),
-  settingsButton: document.querySelector("#settingsButton"),
-  settingsModal: document.querySelector("#settingsModal"),
-  settingsCloseButton: document.querySelector("#settingsCloseButton"),
-  saveButton: document.querySelector("#saveButton"),
-  closeButton: document.querySelector("#closeButton"),
-  refreshMinutes: document.querySelector("#refreshMinutes"),
-  launchAtLogin: document.querySelector("#launchAtLogin"),
-  theme: document.querySelector("#theme"),
-  showTitle: document.querySelector("#showTitle"),
-  showExtendedHours: document.querySelector("#showExtendedHours"),
-  displayMode: document.querySelector("#displayMode"),
-  transition: document.querySelector("#transition"),
-  motionSpeed: document.querySelector("#motionSpeed"),
-  holdSeconds: document.querySelector("#holdSeconds"),
-  scrollDirection: document.querySelector("#scrollDirection"),
-  graphMode: document.querySelector("#graphMode"),
-  metricSequence: document.querySelector("#metricSequence"),
-  separator: document.querySelector("#separator"),
-  pauseOnHover: document.querySelector("#pauseOnHover"),
-  pulseOnUpdate: document.querySelector("#pulseOnUpdate"),
-  brightness: document.querySelector("#brightness"),
-  statusBadge: document.querySelector("#statusBadge"),
-  lastUpdated: document.querySelector("#lastUpdated"),
-  toast: document.querySelector("#toast"),
+  watchlist: document.querySelector("#watchlist"), addSymbolButton: document.querySelector("#addSymbolButton"),
+  instrumentModal: document.querySelector("#instrumentModal"), instrumentTitle: document.querySelector("#instrumentTitle"),
+  instrumentCloseButton: document.querySelector("#instrumentCloseButton"), instrumentSearchInput: document.querySelector("#instrumentSearchInput"),
+  instrumentFilters: document.querySelector("#instrumentFilters"), instrumentListTitle: document.querySelector("#instrumentListTitle"),
+  instrumentSearchStatus: document.querySelector("#instrumentSearchStatus"), instrumentResults: document.querySelector("#instrumentResults"),
+  instrumentSelectionSummary: document.querySelector("#instrumentSelectionSummary"), instrumentConfirmButton: document.querySelector("#instrumentConfirmButton"),
+  refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
+  settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
+  saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
+  refreshMinutes: document.querySelector("#refreshMinutes"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"),
+  showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
+  transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
+  holdSeconds: document.querySelector("#holdSeconds"), scrollDirection: document.querySelector("#scrollDirection"),
+  graphMode: document.querySelector("#graphMode"), metricSequence: document.querySelector("#metricSequence"),
+  separator: document.querySelector("#separator"), pauseOnHover: document.querySelector("#pauseOnHover"),
+  pulseOnUpdate: document.querySelector("#pulseOnUpdate"), brightness: document.querySelector("#brightness"),
+  statusBadge: document.querySelector("#statusBadge"), lastUpdated: document.querySelector("#lastUpdated"), toast: document.querySelector("#toast"),
 };
 
 let toastTimer = null;
-
+let searchTimer = null;
 const settingsControls = [...elements.settingsModal.querySelectorAll("select, .toggle")];
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
+}
 
 function showToast(message, type = "success") {
   clearTimeout(toastTimer);
@@ -79,287 +71,236 @@ function setSettingsBusy(busy) {
 
 function updateSettingsAvailability() {
   const tape = elements.displayMode.value === "tape";
-  elements.transition.disabled = tape;
-  elements.holdSeconds.disabled = tape;
-  elements.scrollDirection.disabled = !tape;
-  elements.separator.disabled = !tape;
-  elements.graphMode.disabled = tape;
+  elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
+  elements.separator.disabled = !tape; elements.graphMode.disabled = tape;
 }
 
 function openSettings() {
   if (!state.settings) return;
-  renderSettings();
-  elements.settingsModal.hidden = false;
-  elements.settingsButton.setAttribute("aria-expanded", "true");
-  elements.settingsCloseButton.focus();
+  renderSettings(); elements.settingsModal.hidden = false;
+  elements.settingsButton.setAttribute("aria-expanded", "true"); elements.settingsCloseButton.focus();
 }
 
 function closeSettings() {
   if (state.settingsSaving) return;
-  elements.settingsModal.hidden = true;
-  elements.settingsButton.setAttribute("aria-expanded", "false");
-  elements.settingsButton.focus();
+  elements.settingsModal.hidden = true; elements.settingsButton.setAttribute("aria-expanded", "false"); elements.settingsButton.focus();
 }
 
-function currentSymbols() {
-  return [...elements.watchlist.querySelectorAll(".symbol-input")]
-    .map((input) => input.value.trim().toUpperCase())
-    .filter(Boolean);
-}
-
-function removeIcon() {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M8 7l1 13h6l1-13M10 11v5M14 11v5"/></svg>`;
-}
+function currentSymbols() { return [...elements.watchlist.children].map((row) => row.dataset.symbol).filter(Boolean); }
+function removeIcon() { return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M8 7l1 13h6l1-13M10 11v5M14 11v5"/></svg>`; }
+function instrumentName(symbol) { return state.quotes.get(symbol)?.shortName || state.instrumentMetadata.get(symbol)?.name || symbol; }
 
 function createStockRow(symbol, index) {
   const quote = state.quotes.get(symbol);
   const row = document.createElement("div");
-  row.className = "stock-row";
+  row.className = "stock-row"; row.dataset.symbol = symbol;
   row.innerHTML = `
     <div class="stock-index">${String(index + 1).padStart(2, "0")}</div>
-    <div class="symbol-field">
-      <label for="symbol-${index}">SYMBOL</label>
-      <input class="symbol-input" id="symbol-${index}" maxlength="15" spellcheck="false" value="${symbol}" aria-label="Stock symbol ${index + 1}" />
-    </div>
-    <div class="quote-preview">
-      <strong>${quote ? priceText(quote) : "Waiting for quote"}</strong>
-      <span class="${quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}">${quote ? percentText(quote) : "Updates after saving"}</span>
-    </div>
-    <button class="remove-button" type="button" title="Remove ${symbol}" aria-label="Remove ${symbol}">${removeIcon()}</button>`;
-  const input = row.querySelector(".symbol-input");
-  input.addEventListener("input", () => {
-    input.value = input.value.toUpperCase().replace(/[^A-Z0-9.^=-]/g, "");
-    setDirty();
-  });
+    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>SYMBOL · CLICK TO CHANGE</span><strong>${escapeHtml(symbol)}</strong></button></div>
+    <div class="quote-preview"><strong>${quote ? escapeHtml(priceText(quote)) : "Waiting for quote"}</strong><span class="${quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${escapeHtml(instrumentName(symbol))}">${quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
+    <button class="remove-button" type="button" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button>`;
+  row.querySelector(".symbol-button").addEventListener("click", (event) => openInstrumentPicker(row, event.currentTarget));
   row.querySelector(".remove-button").addEventListener("click", () => {
-    if (elements.watchlist.children.length <= 1) {
-      showToast("WinTicker needs at least one symbol.", "error");
-      return;
-    }
-    row.remove();
-    renumberRows();
-    setDirty();
+    if (elements.watchlist.children.length <= 1) return showToast("WinTicker needs at least one instrument.", "error");
+    row.remove(); renumberRows(); updateAddAvailability(); setDirty();
   });
   return row;
 }
 
-function renumberRows() {
-  [...elements.watchlist.children].forEach((row, index) => {
-    row.querySelector(".stock-index").textContent = String(index + 1).padStart(2, "0");
-    row.querySelector("label").setAttribute("for", `symbol-${index}`);
-    row.querySelector(".symbol-input").id = `symbol-${index}`;
-  });
+function renumberRows() { [...elements.watchlist.children].forEach((row, index) => { row.querySelector(".stock-index").textContent = String(index + 1).padStart(2, "0"); }); }
+function updateAddAvailability() { elements.addSymbolButton.disabled = elements.watchlist.children.length >= 10; }
+function renderWatchlist() {
+  const symbols = state.settings?.symbols || [];
+  elements.watchlist.replaceChildren(...symbols.map(createStockRow)); updateAddAvailability();
 }
 
-function renderWatchlist() {
-  const focused = document.activeElement?.classList.contains("symbol-input") ? document.activeElement.id : null;
-  const symbols = state.settings?.symbols || [];
-  elements.watchlist.replaceChildren(...symbols.map(createStockRow));
-  if (focused) document.querySelector(`#${focused}`)?.focus();
-  elements.addSymbolButton.disabled = symbols.length >= 10;
+function pickerCapacity() { return state.picker.replaceRow ? 1 : Math.max(0, 10 - currentSymbols().length); }
+function resultAlreadyTracked(symbol) { const replaced = state.picker.replaceRow?.dataset.symbol; return currentSymbols().includes(symbol) && symbol !== replaced; }
+function filteredPickerItems() {
+  const query = state.picker.query.trim().toLocaleLowerCase("en-US");
+  return state.picker.items.filter((item) => (state.picker.filter === "all" || item.type === state.picker.filter)
+    && (!query || item.symbol.toLocaleLowerCase("en-US").includes(query) || item.name.toLocaleLowerCase("en-US").includes(query)));
+}
+
+function renderPickerSelection() {
+  const count = state.picker.selected.size; const capacity = pickerCapacity();
+  elements.instrumentConfirmButton.disabled = count === 0;
+  elements.instrumentConfirmButton.textContent = state.picker.replaceRow ? "Replace symbol" : `Add selected${count ? ` (${count})` : ""}`;
+  elements.instrumentSelectionSummary.textContent = state.picker.replaceRow
+    ? count ? "Ready to replace this instrument" : "Select a replacement instrument"
+    : count ? `${count} selected · ${capacity - count} slot${capacity - count === 1 ? "" : "s"} left` : `${capacity} slot${capacity === 1 ? "" : "s"} available`;
+}
+
+function renderPickerResults() {
+  const items = filteredPickerItems();
+  elements.instrumentListTitle.textContent = state.picker.query ? "Search results" : "Popular";
+  if (state.picker.loading && !items.length) {
+    elements.instrumentResults.innerHTML = '<div class="instrument-empty">Searching Yahoo Finance…</div>';
+  } else if (!items.length) {
+    elements.instrumentResults.innerHTML = '<div class="instrument-empty">No instruments match this search and category.<br>Try another name, symbol, or filter.</div>';
+  } else {
+    elements.instrumentResults.innerHTML = items.map((item) => {
+      const selected = state.picker.selected.has(item.symbol); const tracked = resultAlreadyTracked(item.symbol);
+      const market = [item.exchange, item.currency].filter(Boolean).join(" · ") || "Yahoo Finance";
+      return `<button class="instrument-result${selected ? " selected" : ""}" type="button" role="option" data-symbol="${escapeHtml(item.symbol)}" aria-selected="${selected}" ${tracked ? "disabled" : ""}>
+        <span class="instrument-result-symbol"><strong>${escapeHtml(item.symbol)}</strong><span>${tracked ? "Already tracked" : escapeHtml(market)}</span></span>
+        <span class="instrument-result-name"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.typeLabel)}</span></span>
+        <span class="instrument-type-badge">${escapeHtml(item.typeLabel)}</span><span class="instrument-result-check" aria-hidden="true">✓</span></button>`;
+    }).join("");
+    elements.instrumentResults.querySelectorAll(".instrument-result:not(:disabled)").forEach((button) => button.addEventListener("click", () => togglePickerSelection(button.dataset.symbol)));
+  }
+  renderPickerSelection();
+}
+
+function togglePickerSelection(symbol) {
+  if (state.picker.selected.has(symbol)) state.picker.selected.delete(symbol);
+  else {
+    const item = state.picker.items.find((candidate) => candidate.symbol === symbol); if (!item) return;
+    if (state.picker.replaceRow) state.picker.selected.clear();
+    if (state.picker.selected.size >= pickerCapacity()) return showToast("The watchlist can contain up to 10 instruments.", "error");
+    state.picker.selected.set(symbol, item);
+  }
+  renderPickerResults();
+}
+
+async function loadPickerItems(query = "") {
+  const requestId = ++state.picker.requestId; state.picker.loading = true;
+  elements.instrumentSearchStatus.textContent = query ? "Searching Yahoo Finance…" : "Loading popular instruments…"; renderPickerResults();
+  try {
+    const items = await window.winTicker.searchInstruments(query);
+    if (requestId !== state.picker.requestId || elements.instrumentModal.hidden) return;
+    state.picker.items = items; items.forEach((item) => state.instrumentMetadata.set(item.symbol, item));
+    elements.instrumentSearchStatus.textContent = `${items.length} instrument${items.length === 1 ? "" : "s"}`;
+  } catch (error) {
+    if (requestId !== state.picker.requestId) return;
+    state.picker.items = []; elements.instrumentSearchStatus.textContent = "Yahoo Finance unavailable"; showToast(error.message || String(error), "error");
+  } finally {
+    if (requestId === state.picker.requestId) { state.picker.loading = false; renderPickerResults(); }
+  }
+}
+
+function openInstrumentPicker(replaceRow = null, returnFocus = elements.addSymbolButton) {
+  if (!replaceRow && currentSymbols().length >= 10) return;
+  clearTimeout(searchTimer);
+  Object.assign(state.picker, { items: [], filter: "all", query: "", loading: true, replaceRow, returnFocus }); state.picker.selected.clear();
+  elements.instrumentTitle.textContent = replaceRow ? `Replace ${replaceRow.dataset.symbol}` : "Add instruments";
+  elements.instrumentSearchInput.value = "";
+  elements.instrumentFilters.querySelectorAll(".instrument-filter").forEach((button) => { const active = button.dataset.type === "all"; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
+  elements.instrumentModal.hidden = false; elements.addSymbolButton.setAttribute("aria-expanded", "true"); renderPickerResults(); elements.instrumentSearchInput.focus(); void loadPickerItems();
+}
+
+function closeInstrumentPicker() {
+  clearTimeout(searchTimer); state.picker.requestId += 1; elements.instrumentModal.hidden = true; elements.addSymbolButton.setAttribute("aria-expanded", "false");
+  const returnFocus = state.picker.returnFocus; state.picker.replaceRow = null; state.picker.returnFocus = null; if (returnFocus?.isConnected) returnFocus.focus();
+}
+
+function confirmPickerSelection() {
+  const selected = [...state.picker.selected.values()]; if (!selected.length) return;
+  selected.forEach((item) => state.instrumentMetadata.set(item.symbol, item));
+  if (state.picker.replaceRow) {
+    const row = state.picker.replaceRow; const index = [...elements.watchlist.children].indexOf(row); const replacement = createStockRow(selected[0].symbol, index);
+    row.replaceWith(replacement); state.picker.returnFocus = replacement.querySelector(".symbol-button");
+  } else {
+    const start = elements.watchlist.children.length;
+    selected.slice(0, pickerCapacity()).forEach((item, offset) => elements.watchlist.append(createStockRow(item.symbol, start + offset)));
+  }
+  renumberRows(); updateAddAvailability(); setDirty(); closeInstrumentPicker();
 }
 
 function renderSettings() {
-  elements.refreshMinutes.value = String(state.settings.refreshMinutes);
-  elements.theme.value = state.settings.theme;
-  elements.launchAtLogin.classList.toggle("on", state.settings.launchAtLogin);
-  elements.launchAtLogin.setAttribute("aria-checked", String(state.settings.launchAtLogin));
-  elements.showTitle.classList.toggle("on", state.settings.showTitle);
-  elements.showTitle.setAttribute("aria-checked", String(state.settings.showTitle));
-  elements.showExtendedHours.classList.toggle("on", state.settings.showExtendedHours);
-  elements.showExtendedHours.setAttribute("aria-checked", String(state.settings.showExtendedHours));
-  elements.displayMode.value = state.settings.displayMode;
-  elements.transition.value = state.settings.transition;
-  elements.motionSpeed.value = state.settings.motionSpeed;
-  elements.holdSeconds.value = String(state.settings.holdSeconds);
-  elements.scrollDirection.value = state.settings.scrollDirection;
-  elements.graphMode.value = state.settings.graphMode;
-  elements.metricSequence.value = state.settings.metricSequence;
-  elements.separator.value = state.settings.separator;
-  elements.pauseOnHover.classList.toggle("on", state.settings.pauseOnHover);
-  elements.pauseOnHover.setAttribute("aria-checked", String(state.settings.pauseOnHover));
-  elements.pulseOnUpdate.classList.toggle("on", state.settings.pulseOnUpdate);
-  elements.pulseOnUpdate.setAttribute("aria-checked", String(state.settings.pulseOnUpdate));
-  elements.brightness.value = state.settings.brightness;
-  updateSettingsAvailability();
-  applyTheme(state.settings.theme);
+  elements.refreshMinutes.value = String(state.settings.refreshMinutes); elements.theme.value = state.settings.theme;
+  for (const [control, enabled] of [[elements.launchAtLogin, state.settings.launchAtLogin], [elements.showTitle, state.settings.showTitle], [elements.showExtendedHours, state.settings.showExtendedHours], [elements.pauseOnHover, state.settings.pauseOnHover], [elements.pulseOnUpdate, state.settings.pulseOnUpdate]]) {
+    control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled));
+  }
+  elements.displayMode.value = state.settings.displayMode; elements.transition.value = state.settings.transition; elements.motionSpeed.value = state.settings.motionSpeed;
+  elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection; elements.graphMode.value = state.settings.graphMode;
+  elements.metricSequence.value = state.settings.metricSequence; elements.separator.value = state.settings.separator; elements.brightness.value = state.settings.brightness;
+  updateSettingsAvailability(); applyTheme(state.settings.theme);
 }
 
 function settingsPayload(symbols) {
-  return {
-    symbols,
-    rotationSeconds: 5,
-    refreshMinutes: Number(elements.refreshMinutes.value),
-    launchAtLogin: elements.launchAtLogin.classList.contains("on"),
-    theme: elements.theme.value,
-    showTitle: elements.showTitle.classList.contains("on"),
-    showExtendedHours: elements.showExtendedHours.classList.contains("on"),
-    showPercentage: elements.metricSequence.value !== "price",
-    displayMode: elements.displayMode.value,
-    transition: elements.transition.value,
-    motionSpeed: elements.motionSpeed.value,
-    holdSeconds: Number(elements.holdSeconds.value),
-    scrollDirection: elements.scrollDirection.value,
-    graphMode: elements.graphMode.value,
-    metricSequence: elements.metricSequence.value,
-    separator: elements.separator.value,
-    pauseOnHover: elements.pauseOnHover.classList.contains("on"),
-    pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on"),
-    brightness: elements.brightness.value,
-  };
+  return { symbols, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
+    theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
+    showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
+    motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
+    graphMode: elements.graphMode.value, metricSequence: elements.metricSequence.value, separator: elements.separator.value,
+    pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on"), brightness: elements.brightness.value };
 }
 
 async function saveModalSettings() {
-  if (state.settingsSaving) return;
-  setSettingsBusy(true);
-  try {
-    const snapshot = await window.winTicker.saveSettings(settingsPayload([...state.settings.symbols]));
-    applySnapshot(snapshot, true);
-  } catch (error) {
-    renderSettings();
-    showToast(error.message || String(error), "error");
-  } finally {
-    setSettingsBusy(false);
-  }
+  if (state.settingsSaving) return; setSettingsBusy(true);
+  try { applySnapshot(await window.winTicker.saveSettings(settingsPayload([...state.settings.symbols])), true); }
+  catch (error) { renderSettings(); showToast(error.message || String(error), "error"); }
+  finally { setSettingsBusy(false); }
 }
 
 function renderStatus(errors = 0) {
-  const badge = elements.statusBadge;
-  const label = badge.querySelector("strong");
-  elements.refreshButton.classList.toggle("spinning", state.refreshing);
-  elements.refreshButton.disabled = state.refreshing;
-  badge.classList.remove("live", "error");
-  if (state.refreshing) {
-    label.textContent = "Updating";
-  } else if (errors > 0 && state.quotes.size === 0) {
-    badge.classList.add("error");
-    label.textContent = "Offline";
-  } else {
-    badge.classList.add("live");
-    label.textContent = errors > 0 ? "Partially live" : "Live";
-  }
-  elements.lastUpdated.textContent = state.lastUpdated
-    ? `Updated ${new Date(state.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-    : "Waiting for first update";
+  const badge = elements.statusBadge; const label = badge.querySelector("strong");
+  elements.refreshButton.classList.toggle("spinning", state.refreshing); elements.refreshButton.disabled = state.refreshing; badge.classList.remove("live", "error");
+  if (state.refreshing) label.textContent = "Updating";
+  else if (errors > 0 && state.quotes.size === 0) { badge.classList.add("error"); label.textContent = "Offline"; }
+  else { badge.classList.add("live"); label.textContent = errors > 0 ? "Partially live" : "Live"; }
+  elements.lastUpdated.textContent = state.lastUpdated ? `Updated ${new Date(state.lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for first update";
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
-  state.settings = snapshot.settings;
-  state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
-  state.lastUpdated = snapshot.lastUpdated;
-  state.refreshing = snapshot.refreshing;
-  if (!preserveForm || !state.dirty) {
-    renderWatchlist();
-    renderSettings();
-  } else {
-    const symbols = currentSymbols();
-    [...elements.watchlist.children].forEach((row, index) => {
-      const quote = state.quotes.get(symbols[index]);
-      const preview = row.querySelector(".quote-preview");
-      preview.querySelector("strong").textContent = quote ? priceText(quote) : "Waiting for quote";
-      const detail = preview.querySelector("span");
-      detail.textContent = quote ? percentText(quote) : "Updates after saving";
-      detail.className = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
-    });
-  }
+  state.settings = snapshot.settings; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
+  state.lastUpdated = snapshot.lastUpdated; state.refreshing = snapshot.refreshing;
+  if (!preserveForm || !state.dirty) { renderWatchlist(); renderSettings(); }
+  else [...elements.watchlist.children].forEach((row) => {
+    const quote = state.quotes.get(row.dataset.symbol); const preview = row.querySelector(".quote-preview");
+    preview.querySelector("strong").textContent = quote ? priceText(quote) : "Waiting for quote";
+    const detail = preview.querySelector("span"); detail.textContent = quote ? percentText(quote) : instrumentName(row.dataset.symbol);
+    detail.className = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
+  });
   renderStatus(snapshot.quotes.filter((quote) => quote.error).length);
 }
 
-elements.addSymbolButton.addEventListener("click", () => {
-  const symbols = currentSymbols();
-  if (symbols.length >= 10) return;
-  elements.watchlist.append(createStockRow("", symbols.length));
-  elements.watchlist.lastElementChild.querySelector("input").focus();
-  elements.addSymbolButton.disabled = elements.watchlist.children.length >= 10;
-  setDirty();
+elements.addSymbolButton.addEventListener("click", (event) => openInstrumentPicker(null, event.currentTarget));
+elements.instrumentCloseButton.addEventListener("click", closeInstrumentPicker); elements.instrumentConfirmButton.addEventListener("click", confirmPickerSelection);
+elements.instrumentModal.addEventListener("mousedown", (event) => { if (event.target === elements.instrumentModal) closeInstrumentPicker(); });
+elements.instrumentSearchInput.addEventListener("input", () => {
+  clearTimeout(searchTimer); state.picker.query = elements.instrumentSearchInput.value.trim(); renderPickerResults();
+  searchTimer = setTimeout(() => void loadPickerItems(state.picker.query), state.picker.query ? 280 : 0);
+});
+elements.instrumentFilters.addEventListener("click", (event) => {
+  const button = event.target.closest(".instrument-filter"); if (!button) return; state.picker.filter = button.dataset.type;
+  elements.instrumentFilters.querySelectorAll(".instrument-filter").forEach((candidate) => { const active = candidate === button; candidate.classList.toggle("active", active); candidate.setAttribute("aria-pressed", String(active)); }); renderPickerResults();
 });
 
-elements.settingsButton.addEventListener("click", openSettings);
-elements.settingsCloseButton.addEventListener("click", closeSettings);
-elements.settingsModal.addEventListener("mousedown", (event) => {
-  if (event.target === elements.settingsModal) closeSettings();
-});
+elements.settingsButton.addEventListener("click", openSettings); elements.settingsCloseButton.addEventListener("click", closeSettings);
+elements.settingsModal.addEventListener("mousedown", (event) => { if (event.target === elements.settingsModal) closeSettings(); });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !elements.settingsModal.hidden) closeSettings();
+  if (event.key === "Escape") {
+    if (!elements.instrumentModal.hidden) closeInstrumentPicker();
+    else if (!elements.settingsModal.hidden) closeSettings();
+  }
 });
 
-[
-  elements.refreshMinutes,
-  elements.transition,
-  elements.motionSpeed,
-  elements.holdSeconds,
-  elements.scrollDirection,
-  elements.graphMode,
-  elements.metricSequence,
-  elements.separator,
-  elements.brightness,
-].forEach((control) => control.addEventListener("change", saveModalSettings));
-elements.displayMode.addEventListener("change", () => {
-  updateSettingsAvailability();
-  void saveModalSettings();
-});
-elements.theme.addEventListener("change", () => {
-  applyTheme(elements.theme.value);
-  void saveModalSettings();
-});
-
-function bindSavedToggle(control) {
-  control.addEventListener("click", () => {
-    const enabled = !control.classList.contains("on");
-    control.classList.toggle("on", enabled);
-    control.setAttribute("aria-checked", String(enabled));
-    void saveModalSettings();
-  });
-}
-
-[elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.pauseOnHover, elements.pulseOnUpdate]
-  .forEach(bindSavedToggle);
+[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.graphMode, elements.metricSequence, elements.separator, elements.brightness]
+  .forEach((control) => control.addEventListener("change", saveModalSettings));
+elements.displayMode.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
+elements.theme.addEventListener("change", () => { applyTheme(elements.theme.value); void saveModalSettings(); });
+function bindSavedToggle(control) { control.addEventListener("click", () => { const enabled = !control.classList.contains("on"); control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled)); void saveModalSettings(); }); }
+[elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.pauseOnHover, elements.pulseOnUpdate].forEach(bindSavedToggle);
 
 elements.refreshButton.addEventListener("click", async () => {
-  state.refreshing = true;
-  renderStatus();
-  try {
-    applySnapshot(await window.winTicker.refreshQuotes(), true);
-  } catch (error) {
-    state.refreshing = false;
-    renderStatus(1);
-    showToast(error.message || String(error), "error");
-  }
+  state.refreshing = true; renderStatus();
+  try { applySnapshot(await window.winTicker.refreshQuotes(), true); }
+  catch (error) { state.refreshing = false; renderStatus(1); showToast(error.message || String(error), "error"); }
 });
 
 elements.saveButton.addEventListener("click", async () => {
   const symbols = currentSymbols();
-  if (!symbols.length) return showToast("Add at least one valid stock symbol.", "error");
-  if (new Set(symbols).size !== symbols.length) return showToast("Each stock symbol must be unique.", "error");
-  elements.saveButton.disabled = true;
-  elements.saveButton.textContent = "Saving…";
-  try {
-    const snapshot = await window.winTicker.saveSettings(settingsPayload(symbols));
-    state.dirty = false;
-    applySnapshot(snapshot);
-    setDirty(false);
-    showToast("Settings saved. The tray rotation is active.");
-  } catch (error) {
-    elements.saveButton.disabled = false;
-    elements.saveButton.textContent = "Save changes";
-    showToast(error.message || String(error), "error");
-  }
+  if (!symbols.length) return showToast("Add at least one valid instrument.", "error");
+  if (new Set(symbols).size !== symbols.length) return showToast("Each instrument must be unique.", "error");
+  elements.saveButton.disabled = true; elements.saveButton.textContent = "Saving…";
+  try { const snapshot = await window.winTicker.saveSettings(settingsPayload(symbols)); state.dirty = false; applySnapshot(snapshot); setDirty(false); showToast("Settings saved. The tray rotation is active."); }
+  catch (error) { elements.saveButton.disabled = false; elements.saveButton.textContent = "Save changes"; showToast(error.message || String(error), "error"); }
 });
 
 elements.closeButton.addEventListener("click", () => window.winTicker.hideWindow());
-
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (elements.theme.value === "system") applyTheme("system");
-});
-
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (elements.theme.value === "system") applyTheme("system"); });
 window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
-window.winTicker.onStatusUpdated((status) => {
-  state.refreshing = status.refreshing;
-  state.lastUpdated = status.lastUpdated;
-  renderStatus(status.errors || 0);
-});
-
-window.winTicker.bootstrap().then((snapshot) => {
-  applySnapshot(snapshot);
-  setDirty(false);
-}).catch((error) => showToast(error.message || String(error), "error"));
+window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; renderStatus(status.errors || 0); });
+window.winTicker.bootstrap().then((snapshot) => { applySnapshot(snapshot); setDirty(false); }).catch((error) => showToast(error.message || String(error), "error"));

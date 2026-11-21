@@ -37,13 +37,13 @@
             <h1>Your rotating market pins</h1>
             <p>WinTicker cycles through these symbols in the Windows taskbar. Hover the ticker for the latest price, or right-click its tray icon to see the full list.</p>
           </div>
-          <button class="button secondary" id="addSymbolButton" type="button">
+          <button class="button secondary" id="addSymbolButton" type="button" aria-controls="instrumentModal" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Add stock
+            Add instrument
           </button>
         </section>
 
-        <section class="watchlist" id="watchlist" aria-label="Tracked stocks"></section>
+        <section class="watchlist" id="watchlist" aria-label="Tracked instruments"></section>
       </main>
 
       <footer>
@@ -54,6 +54,46 @@
           <button class="button primary" id="saveButton" type="button">Save changes</button>
         </div>
       </footer>
+    </div>
+
+    <div class="modal-backdrop" id="instrumentModal" role="presentation" hidden>
+      <section class="modal instrument-modal" aria-labelledby="instrumentTitle" aria-modal="true" role="dialog">
+        <div class="modal-header instrument-header">
+          <div>
+            <span class="eyebrow">YAHOO FINANCE</span>
+            <h2 id="instrumentTitle">Add instruments</h2>
+            <p>Search by company, fund, index, currency, crypto, or exact symbol.</p>
+          </div>
+          <button class="icon-button" id="instrumentCloseButton" type="button" aria-label="Close instrument search" title="Close">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71 12 12l-6.3-6.29-1.4 1.41L10.59 13 4.3 19.29l1.4 1.41 6.3-6.29 6.3 6.29 1.4-1.41L13.41 13l6.29-6.29-1.4-1.41Z"/></svg>
+          </button>
+        </div>
+
+        <label class="instrument-search" for="instrumentSearchInput">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="instrumentSearchInput" type="search" autocomplete="off" spellcheck="false" placeholder="Search Apple, SPY, Bitcoin, EURUSD=X…" />
+        </label>
+
+        <div class="instrument-filters" id="instrumentFilters" role="group" aria-label="Instrument type">
+          <button class="instrument-filter active" type="button" data-type="all" aria-pressed="true">All</button>
+          <button class="instrument-filter" type="button" data-type="equity" aria-pressed="false">Stocks</button>
+          <button class="instrument-filter" type="button" data-type="etf" aria-pressed="false">ETFs</button>
+          <button class="instrument-filter" type="button" data-type="index" aria-pressed="false">Indices</button>
+          <button class="instrument-filter" type="button" data-type="currency" aria-pressed="false">Currencies</button>
+          <button class="instrument-filter" type="button" data-type="cryptocurrency" aria-pressed="false">Crypto</button>
+        </div>
+
+        <div class="instrument-list-header">
+          <strong id="instrumentListTitle">Popular</strong>
+          <span id="instrumentSearchStatus" role="status" aria-live="polite">Loading Yahoo Finance…</span>
+        </div>
+        <div class="instrument-results" id="instrumentResults" role="listbox" aria-label="Instrument results"></div>
+
+        <div class="instrument-footer">
+          <span id="instrumentSelectionSummary">Select one or more instruments</span>
+          <button class="button primary" id="instrumentConfirmButton" type="button" disabled>Add selected</button>
+        </div>
+      </section>
     </div>
 
     <div class="modal-backdrop" id="settingsModal" role="presentation" hidden>

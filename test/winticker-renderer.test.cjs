@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildTapeStrip, fontFor, layoutTicker, matrixBlockCursor, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildTapeStrip, fontFor, layoutTicker, matrixBlockCursor, matrixSessionLamp, matrixTriangle, renderAnimatedDeskBandSvg, renderDeskBandSvg, sessionState } = require("../lib/winticker-renderer.cjs");
 
 const quote = {
   symbol: "AAPL",
@@ -56,6 +56,44 @@ test("draws classic filled triangles from physical matrix dots", () => {
   assert.equal((neutral.match(/<rect/g) || []).length, 9);
   assert.notEqual(up, down);
   assert.doesNotMatch(`${up}${down}${neutral}`, /<polygon|<path/);
+});
+
+test("uses a distinct matrix lamp for open, extended and closed sessions", () => {
+  const layout = { pitch: 4, activeDot: 3 };
+  const palette = { session: "#ffbd5d", neutral: "#a5adb8" };
+  const open = matrixSessionLamp("open", 1, 20, layout, palette, "screen");
+  const extended = matrixSessionLamp("extended", 1, 20, layout, palette, "screen");
+  const closed = matrixSessionLamp("closed", 1, 20, layout, palette, "screen");
+  assert.equal((open.match(/<rect/g) || []).length, 5);
+  assert.equal((extended.match(/<rect/g) || []).length, 4);
+  assert.equal((closed.match(/<rect/g) || []).length, 4);
+  assert.match(open, /data-session="open"/);
+  assert.match(extended, /data-session="extended"/);
+  assert.match(closed, /data-session="closed"/);
+  assert.match(open, /#ffbd5d/);
+  assert.match(closed, /#a5adb8/);
+  assert.match(closed, /opacity="0\.46"/);
+});
+
+test("maps Yahoo session names without conflating them with price direction", () => {
+  assert.equal(sessionState({ session: "REGULAR", changePercent: -2 }), "open");
+  assert.equal(sessionState({ session: "PRE", changePercent: 2 }), "extended");
+  assert.equal(sessionState({ marketState: "POST" }), "extended");
+  assert.equal(sessionState({ session: "CLOSED" }), "closed");
+  assert.equal(sessionState(null), "unknown");
+});
+
+test("renders the session lamp before the white symbol in cards and tape", () => {
+  const openQuote = { ...quote, session: "REGULAR" };
+  const closedQuote = { ...quote, session: "CLOSED" };
+  const open = renderDeskBandSvg({ quote: openQuote, symbol: "AAPL", percent: "+1.25%", theme: "dark" });
+  const closed = renderDeskBandSvg({ quote: closedQuote, symbol: "AAPL", percent: "+1.25%", theme: "dark" });
+  const tape = buildTapeStrip({ items: [{ quote: openQuote, symbol: "AAPL", metric: "1.25%" }] });
+  assert.match(open, /data-session="open"/);
+  assert.match(open, /#ffbd5d/);
+  assert.match(open, /fill="#f4f7fb"/);
+  assert.match(closed, /data-session="closed"/);
+  assert.match(tape.svg, /data-session="open"/);
 });
 
 test("builds one transparent repeating strip for native continuous tape animation", () => {

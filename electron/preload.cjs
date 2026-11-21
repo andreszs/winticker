@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("winTicker", {
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   refreshQuotes: () => ipcRenderer.invoke("quotes:refresh"),
+  searchInstruments: (query) => ipcRenderer.invoke("instruments:search", query),
   hideWindow: () => ipcRenderer.invoke("window:hide"),
   onQuotesUpdated: (callback) => {
     const listener = (_event, payload) => callback(payload);
