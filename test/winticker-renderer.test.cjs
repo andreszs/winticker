@@ -50,8 +50,9 @@ test("fits the Bloomberg-style one-line ticker into the native surface", () => {
 
 test("uses one crisp high-resolution matrix grid at every ticker width", () => {
   const font = fontFor();
-  const wide = layoutTicker(335, 40, font, "NVDA", "$125.53", "fixed", { fixedCompanionWidth: true });
-  const compact = layoutTicker(261, 40, font, "NVDA", "$125.53", "fixed", { fixedCompanionWidth: true });
+  const statusOptions = { fixedCompanionWidth: true, companionColumns: 13 };
+  const wide = layoutTicker(335, 40, font, "NVDA", "$125.53", "fixed", statusOptions);
+  const compact = layoutTicker(261, 40, font, "NVDA", "$125.53", "fixed", statusOptions);
   assert.equal(wide.fontSize, 20);
   assert.equal(compact.fontSize, 20);
   assert.equal(wide.pitch, 2);
@@ -65,6 +66,17 @@ test("uses one crisp high-resolution matrix grid at every ticker width", () => {
   assert.match(wideSvg, /width="1" height="1" fill="#f4f7fb"/);
   assert.match(compactSvg, /width="1" height="1" fill="#f4f7fb"/);
   assert.doesNotMatch(`${wideSvg}${compactSvg}`, /<path d=/);
+});
+
+test("moves the status icon and quote left enough to fit the full Reliance price", () => {
+  const layout = layoutTicker(289, 28, fontFor(), "RELIANCE.NS", "INR 1,377.50", "fixed", {
+    fixedCompanionWidth: true,
+    companionColumns: 13,
+  });
+  assert.equal(layout.chartColumns, 13);
+  assert.equal(layout.textStart, 27);
+  assert.equal(layout.total, 286);
+  assert.ok(layout.total <= layout.width);
 });
 
 test("aligns every lit pixel with the inactive background matrix", () => {
@@ -99,7 +111,7 @@ test("draws detailed filled triangles from physical matrix dots", () => {
 });
 
 test("draws the supplied 9x7 market icons cell-for-cell with their reference colors", () => {
-  const layout = { pitch: 2, activeDot: 1, chartColumns: 19, chartRows: 14 };
+  const layout = { pitch: 2, activeDot: 1, chartColumns: 13, chartRows: 14 };
   const dotColors = {
     c: "#78e4c7", y: "#f1c73c", o: "#f1922c", r: "#f1653a",
     m: "#d44275", p: "#9257d4", b: "#95bbf2",
@@ -116,7 +128,7 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
     const icon = matrixMarketStatus({ marketState: state, instrumentType: "EQUITY" }, layout, "screen");
     const dots = [];
     pattern.forEach((row, rowIndex) => [...row].forEach((cell, columnIndex) => {
-      if (dotColors[cell]) dots.push(`<rect x="${11 + columnIndex * 2}" y="${7 + rowIndex * 2}" width="1" height="1" fill="${dotColors[cell]}"/>`);
+      if (dotColors[cell]) dots.push(`<rect x="${5 + columnIndex * 2}" y="${7 + rowIndex * 2}" width="1" height="1" fill="${dotColors[cell]}"/>`);
     }));
     assert.equal(icon, `<g class="market-status-indicator" data-market-state="${state}">${dots.join("")}</g>`);
     assert.doesNotMatch(icon, /<circle|<polygon|<path/);
