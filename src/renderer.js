@@ -17,16 +17,16 @@ const elements = {
   alertValuePrefix: document.querySelector("#alertValuePrefix"), alertValueSuffix: document.querySelector("#alertValueSuffix"), alertHint: document.querySelector("#alertHint"),
   alertSaveButton: document.querySelector("#alertSaveButton"), alertCancelEditButton: document.querySelector("#alertCancelEditButton"),
   alertList: document.querySelector("#alertList"), alertCount: document.querySelector("#alertCount"), alertPollNote: document.querySelector("#alertPollNote"),
-  refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
+  themeToggleButton: document.querySelector("#themeToggleButton"), refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
   saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
-  refreshMinutes: document.querySelector("#refreshMinutes"), refreshLoadHint: document.querySelector("#refreshLoadHint"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  refreshMinutes: document.querySelector("#refreshMinutes"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
   theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"),
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
   holdSeconds: document.querySelector("#holdSeconds"), scrollDirection: document.querySelector("#scrollDirection"),
   companionDisplay: document.querySelector("#companionDisplay"), previewMarketStates: document.querySelector("#previewMarketStates"), graphMode: document.querySelector("#graphMode"), metricSequence: document.querySelector("#metricSequence"),
-  pauseOnHover: document.querySelector("#pauseOnHover"), pulseOnUpdate: document.querySelector("#pulseOnUpdate"), brightness: document.querySelector("#brightness"),
+  pauseOnHover: document.querySelector("#pauseOnHover"), pulseOnUpdate: document.querySelector("#pulseOnUpdate"),
   statusBadge: document.querySelector("#statusBadge"), footerStatus: document.querySelector("#footerStatus"), footerStatusIndicator: document.querySelector("#footerStatusIndicator"),
   lastUpdated: document.querySelector("#lastUpdated"), updateDownload: document.querySelector("#updateDownload"), appVersion: document.querySelector("#appVersion"), repositoryLink: document.querySelector("#repositoryLink"), toast: document.querySelector("#toast"),
 };
@@ -51,6 +51,33 @@ function showToast(message, type = "success") {
 function applyTheme(theme) {
   const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+
+const THEME_SEQUENCE = ["light", "dark", "system"];
+const THEME_ICONS = Object.freeze({
+  light: "M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5M2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1m18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1M11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1m0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1M5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0a.996.996 0 0 0 0-1.41zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0z",
+  dark: "M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1",
+  system: "M10.85 12.65h2.3L12 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zM14.3 16l-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9z",
+});
+
+function themeToggleDescription(theme) {
+  const next = THEME_SEQUENCE[(THEME_SEQUENCE.indexOf(theme) + 1) % THEME_SEQUENCE.length];
+  const names = { light: "Light", dark: "Dark", system: "Auto" };
+  if (theme === "system") {
+    const current = window.matchMedia("(prefers-color-scheme: dark)").matches ? "Dark" : "Light";
+    return `Theme: Auto (currently ${current}). Click to switch to Light.`;
+  }
+  return `Theme: ${names[theme]}. Click to switch to ${names[next]}.`;
+}
+
+function renderThemeToggle(theme = state.settings?.theme || "system") {
+  const preference = THEME_SEQUENCE.includes(theme) ? theme : "system";
+  const description = themeToggleDescription(preference);
+  elements.themeToggleButton.dataset.themePreference = preference;
+  elements.themeToggleButton.title = description;
+  elements.themeToggleButton.setAttribute("aria-label", description);
+  elements.themeToggleButton.querySelector("path").setAttribute("d", THEME_ICONS[preference]);
+  elements.themeToggleButton.disabled = !state.settings || state.settingsSaving;
 }
 
 function priceText(quote) {
@@ -97,6 +124,7 @@ function setSettingsBusy(busy) {
   state.settingsSaving = busy;
   settingsControls.forEach((control) => { control.disabled = busy; });
   elements.settingsCloseButton.disabled = busy;
+  elements.themeToggleButton.disabled = busy || !state.settings;
   if (!busy) updateSettingsAvailability();
 }
 
@@ -108,13 +136,13 @@ function updateSettingsAvailability() {
   elements.graphMode.disabled = elements.companionDisplay.value !== "price-chart";
 }
 
-function updateRefreshLoadHint() {
+function updateRefreshWarnings() {
   if (!state.settings) return;
   const symbolCount = currentSymbols().length || state.settings.symbols.length;
   const minutes = Math.max(1, Number(elements.refreshMinutes.value) || state.settings.refreshMinutes);
-  const requestsPerMinute = symbolCount / minutes;
-  const recommendation = minutes === 1 && symbolCount > 5 ? " · 2 minutes recommended for 6–10 symbols" : "";
-  elements.refreshLoadHint.textContent = `${symbolCount} symbols · about ${requestsPerMinute.toLocaleString("en-US", { maximumFractionDigits: 1 })} Yahoo requests/min${recommendation}`;
+  const shouldWarn = minutes === 1 && symbolCount >= 6;
+  elements.mainRefreshWarning.hidden = !shouldWarn;
+  elements.settingsRefreshWarning.hidden = !shouldWarn;
 }
 
 function openSettings() {
@@ -206,7 +234,7 @@ function updateAddAvailability() {
   elements.addSymbolButton.disabled = symbols.length >= 10;
   const sorted = [...symbols].sort((left, right) => left.localeCompare(right, "en", { sensitivity: "base", numeric: true }));
   elements.sortSymbolsButton.disabled = symbols.length < 2 || symbols.every((symbol, index) => symbol === sorted[index]);
-  updateRefreshLoadHint();
+  updateRefreshWarnings();
 }
 function renderWatchlist() {
   const symbols = state.settings?.symbols || [];
@@ -439,9 +467,9 @@ function renderSettings() {
   }
   elements.displayMode.value = state.settings.displayMode; elements.transition.value = state.settings.transition; elements.motionSpeed.value = state.settings.motionSpeed;
   elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection; elements.companionDisplay.value = state.settings.companionDisplay; elements.graphMode.value = state.settings.graphMode;
-  elements.metricSequence.value = state.settings.metricSequence; elements.brightness.value = state.settings.brightness;
-  updateSettingsAvailability(); applyTheme(state.settings.theme);
-  updateRefreshLoadHint();
+  elements.metricSequence.value = state.settings.metricSequence;
+  updateSettingsAvailability(); applyTheme(state.settings.theme); renderThemeToggle(state.settings.theme);
+  updateRefreshWarnings();
 }
 
 function settingsPayload(symbols) {
@@ -450,7 +478,7 @@ function settingsPayload(symbols) {
     showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
     companionDisplay: elements.companionDisplay.value, previewMarketStates: elements.previewMarketStates.classList.contains("on"), graphMode: elements.graphMode.value, metricSequence: elements.metricSequence.value,
-    pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on"), brightness: elements.brightness.value };
+    pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on") };
 }
 
 async function saveModalSettings() {
@@ -590,12 +618,18 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.graphMode, elements.metricSequence, elements.brightness]
+[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.graphMode, elements.metricSequence]
   .forEach((control) => control.addEventListener("change", saveModalSettings));
-elements.refreshMinutes.addEventListener("change", updateRefreshLoadHint);
+elements.refreshMinutes.addEventListener("change", updateRefreshWarnings);
 elements.companionDisplay.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.displayMode.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
-elements.theme.addEventListener("change", () => { applyTheme(elements.theme.value); void saveModalSettings(); });
+elements.theme.addEventListener("change", () => { applyTheme(elements.theme.value); renderThemeToggle(elements.theme.value); void saveModalSettings(); });
+elements.themeToggleButton.addEventListener("click", () => {
+  if (!state.settings || state.settingsSaving) return;
+  const current = THEME_SEQUENCE.includes(elements.theme.value) ? elements.theme.value : "system";
+  const next = THEME_SEQUENCE[(THEME_SEQUENCE.indexOf(current) + 1) % THEME_SEQUENCE.length];
+  elements.theme.value = next; applyTheme(next); renderThemeToggle(next); void saveModalSettings();
+});
 function bindSavedToggle(control) { control.addEventListener("click", () => { const enabled = !control.classList.contains("on"); control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled)); void saveModalSettings(); }); }
 [elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.previewMarketStates, elements.pauseOnHover, elements.pulseOnUpdate].forEach(bindSavedToggle);
 
@@ -627,7 +661,7 @@ elements.repositoryLink.addEventListener("click", (event) => {
   event.preventDefault();
   void window.winTicker.openExternal(event.currentTarget.href);
 });
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (elements.theme.value === "system") applyTheme("system"); });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (elements.theme.value === "system") { applyTheme("system"); renderThemeToggle("system"); } });
 window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
 window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; state.nextRefreshAt = status.nextRefreshAt; renderStatus(status.errors || 0); });
 window.winTicker.onAlertsUpdated(applyAlertSnapshot);

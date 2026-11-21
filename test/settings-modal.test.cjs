@@ -7,15 +7,17 @@ const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "src", "index.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "src", "styles.css"), "utf8");
 const renderer = fs.readFileSync(path.join(root, "src", "renderer.js"), "utf8");
+const main = fs.readFileSync(path.join(root, "electron", "main.cjs"), "utf8");
 
 test("opens settings from an ADB Device Suite-style gear button", () => {
   assert.match(html, /id="settingsButton"[^>]+aria-controls="settingsModal"/);
   assert.match(html, /class="modal-backdrop" id="settingsModal"[^>]+hidden/);
   assert.match(html, /class="modal settings-modal"[^>]+role="dialog"/);
   assert.match(html, /<span class="eyebrow">APPLICATION<\/span><h2 id="settingsTitle">Settings<\/h2>/);
-  for (const id of ["displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "companionDisplay", "previewMarketStates", "graphMode", "metricSequence", "pauseOnHover", "pulseOnUpdate", "brightness"]) {
+  for (const id of ["displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "companionDisplay", "previewMarketStates", "graphMode", "metricSequence", "pauseOnHover", "pulseOnUpdate"]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
+  assert.doesNotMatch(html, /id="brightness"|Matrix brightness/);
   assert.doesNotMatch(html, /Tape separator|id="separator"/);
   assert.doesNotMatch(renderer, /elements\.separator/);
   assert.match(html, /<option value="none">None<\/option>/);
@@ -58,11 +60,21 @@ test("saves modal settings immediately without committing an edited watchlist", 
   assert.match(renderer, /event\.key === "Escape"/);
 });
 
-test("offers practical refresh intervals and explains symbol request load", () => {
+test("offers practical refresh intervals and only warns for an aggressive watchlist", () => {
   for (const minutes of [1, 2, 3, 5, 10]) assert.match(html, new RegExp(`<option value="${minutes}">`));
   assert.doesNotMatch(html, /<option value="(?:15|30)">Every/);
-  assert.match(html, /id="refreshLoadHint"/);
-  assert.match(renderer, /2 minutes recommended for 6–10 symbols/);
+  assert.doesNotMatch(html, /Yahoo requests\/min|minutes recommended/);
+  assert.match(html, /id="mainRefreshWarning"[^>]+hidden/);
+  assert.match(html, /id="settingsRefreshWarning"[^>]+hidden/);
+  assert.match(renderer, /minutes === 1 && symbolCount >= 6/);
+  assert.match(css, /\.refresh-load-warning \{[^}]+var\(--amber\)/s);
+});
+
+test("matches the ADB Device Suite minimum window and main theme control", () => {
+  assert.match(main, /width: 900,[\s\S]+height: 660,[\s\S]+minWidth: 900,[\s\S]+minHeight: 660/);
+  assert.match(html, /class="icon-button theme-toggle" id="themeToggleButton"/);
+  assert.match(renderer, /const THEME_SEQUENCE = \["light", "dark", "system"\]/);
+  assert.match(renderer, /THEME_ICONS/);
 });
 
 test("provides a searchable, filtered Yahoo instrument picker", () => {

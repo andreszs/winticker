@@ -108,7 +108,7 @@ function loadSettings() {
   try {
     const storedSettings = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
     settings = normalizeSettings(storedSettings);
-    if (Object.hasOwn(storedSettings, "separator")) persistSettings();
+    if (Object.hasOwn(storedSettings, "separator") || Object.hasOwn(storedSettings, "brightness")) persistSettings();
   } catch {
     try {
       settings = normalizeSettings(JSON.parse(fs.readFileSync(legacySettingsPath(), "utf8")));
@@ -390,7 +390,7 @@ function frameOptions() {
     scrollDirection: settings.scrollDirection,
     showTitle: settings.showTitle,
     showExtendedHours: settings.showExtendedHours,
-    brightness: settings.brightness,
+    brightness: "standard",
   };
 }
 
@@ -466,7 +466,7 @@ function writeDeskBandState(symbol, quote, error = null, alertId = null) {
     alertId ? "rotate" : settings.displayMode,
     settings.scrollDirection,
     settings.motionSpeed,
-    settings.brightness,
+    "standard",
     alertId || "",
     alertId ? "1" : "0",
   ].map((value) => String(value).replace(/[\t\r\n]/g, " "));
@@ -813,10 +813,10 @@ function showWindow() {
 function createWindow(showOnReady = true) {
   const dark = settings.theme === "dark" || (settings.theme === "system" && nativeTheme.shouldUseDarkColors);
   mainWindow = new BrowserWindow({
-    width: 820,
-    height: 690,
-    minWidth: 720,
-    minHeight: 620,
+    width: 900,
+    height: 660,
+    minWidth: 900,
+    minHeight: 660,
     show: false,
     skipTaskbar: !showOnReady,
     title: "WinTicker",

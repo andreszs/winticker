@@ -3,7 +3,7 @@
   "productName": "WinTicker",
   "version": "0.1.0",
   "description": "A genuine dot-matrix Windows taskbar ticker for live market quotes.",
-  "author": "Andrés Zsögön",
+  "author": "andreszs",
   "license": "MIT",
   "main": "electron/main.cjs",
   "scripts": {

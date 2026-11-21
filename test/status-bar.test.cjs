@@ -19,7 +19,7 @@ test("matches the ADB Device Suite status-bar size and three-column layout", () 
 test("shows the WinTicker version and links the author to the repository", () => {
   assert.match(html, /id="appVersion"[^>]+>v—<\/button>/);
   assert.match(html, /id="repositoryLink" href="https:\/\/github\.com\/andreszs\/winticker"/);
-  assert.match(html, /<span>Andrés Zsögön<\/span>/);
+  assert.match(html, /<span>andreszs<\/span>/);
   assert.match(renderer, /elements\.appVersion\.addEventListener\("click", checkForUpdates\)/);
 });
 

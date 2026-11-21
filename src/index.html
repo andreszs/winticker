@@ -20,6 +20,9 @@
           </div>
         </div>
         <div class="top-actions">
+          <button class="icon-button theme-toggle" id="themeToggleButton" type="button" title="Theme: Auto. Click to switch to Light." aria-label="Theme: Auto. Click to switch to Light." disabled>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.85 12.65h2.3L12 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zM14.3 16l-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9z"/></svg>
+          </button>
           <div class="status-badge" id="statusBadge"><span class="status-dot"></span><strong>Connecting</strong></div>
           <button class="icon-button" id="refreshButton" type="button" title="Refresh quotes" aria-label="Refresh quotes">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"/></svg>
@@ -32,11 +35,7 @@
 
       <main>
         <section class="intro">
-          <div>
-            <span class="eyebrow">WATCHLIST</span>
-            <h1>Your rotating market pins</h1>
-            <p>WinTicker cycles through these symbols in the Windows taskbar. Hover the ticker for the latest price, or right-click its tray icon to see the full list.</p>
-          </div>
+          <h1 class="watchlist-title">Watchlist</h1>
           <div class="watchlist-actions">
             <button class="button secondary" id="sortSymbolsButton" type="button" title="Sort instruments alphabetically">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M4 17l3 3 3-3M14 7h6M14 12h5M14 17h4"/></svg>
@@ -51,6 +50,10 @@
           </div>
         </section>
 
+        <div class="refresh-load-warning main-load-warning" id="mainRefreshWarning" role="status" hidden>
+          Frequent one-minute refreshes for 6–10 symbols may trigger Yahoo Finance rate limits. Consider a 2-minute interval.
+        </div>
+
         <section class="watchlist" id="watchlist" aria-label="Tracked instruments"></section>
       </main>
 
@@ -63,7 +66,7 @@
         <button class="app-version" id="appVersion" type="button" title="Loading application version" disabled>v—</button>
         <a class="footer-github" id="repositoryLink" href="https://github.com/andreszs/winticker" title="Open WinTicker on GitHub">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.64 0 8.13c0 3.59 2.29 6.64 5.47 7.71.4.08.55-.18.55-.39 0-.19-.01-.83-.01-1.51-2.01.38-2.53-.5-2.69-.96-.09-.23-.48-.96-.82-1.15-.28-.15-.68-.53-.01-.54.63-.01 1.08.59 1.23.83.72 1.23 1.87.88 2.33.67.07-.53.28-.88.51-1.08-1.78-.21-3.64-.91-3.64-4.02 0-.89.31-1.62.82-2.19-.08-.2-.36-1.04.08-2.16 0 0 .67-.22 2.2.84A7.4 7.4 0 0 1 8 3.91a7.4 7.4 0 0 1 2 .27c1.53-1.06 2.2-.84 2.2-.84.44 1.12.16 1.96.08 2.16.51.57.82 1.3.82 2.19 0 3.12-1.87 3.81-3.65 4.02.29.25.54.74.54 1.5 0 1.08-.01 1.95-.01 2.22 0 .21.15.47.55.39A8.12 8.12 0 0 0 16 8.13C16 3.64 12.42 0 8 0Z"/></svg>
-          <span>Andrés Zsögön</span>
+          <span>andreszs</span>
         </a>
       </footer>
     </div>
@@ -151,8 +154,8 @@
 
         <div class="settings-list">
           <div class="settings-section">MARKET DATA</div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Refresh quotes</strong><span id="refreshLoadHint">Market-data interval; display motion is configured below.</span></div>
+          <div class="setting-row refresh-setting-row">
+            <div class="setting-copy"><strong>Refresh quotes</strong><span>Choose how often WinTicker requests fresh market data.</span></div>
             <select id="refreshMinutes" aria-label="Quote refresh interval">
               <option value="1">Every minute</option>
               <option value="2">Every 2 minutes</option>
@@ -160,6 +163,9 @@
               <option value="5">Every 5 minutes</option>
               <option value="10">Every 10 minutes</option>
             </select>
+            <div class="refresh-load-warning settings-load-warning" id="settingsRefreshWarning" role="status" hidden>
+              This frequency is not recommended for 6–10 symbols. Consider refreshing every 2 minutes to reduce the risk of Yahoo Finance rate limiting.
+            </div>
           </div>
           <div class="setting-row">
             <div class="setting-copy"><strong>Launch with Windows</strong><span>Start quietly and keep quotes available in the tray.</span></div>
@@ -253,14 +259,6 @@
           <div class="setting-row">
             <div class="setting-copy"><strong>Pulse on price update</strong><span>Flash changed values once when fresh market data arrives.</span></div>
             <button class="toggle" id="pulseOnUpdate" type="button" role="switch" aria-label="Pulse on price update" aria-checked="true"><span></span></button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Matrix brightness</strong><span>Choose discrete LED intensity without moving the dot grid.</span></div>
-            <select id="brightness" aria-label="Matrix brightness">
-              <option value="dim">Dim</option>
-              <option value="standard">Standard</option>
-              <option value="bright">Bright</option>
-            </select>
           </div>
           <div class="setting-row">
             <div class="setting-copy"><strong>Appearance</strong><span>Match Windows or choose a fixed theme.</span></div>

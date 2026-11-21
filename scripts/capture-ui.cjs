@@ -4,8 +4,8 @@ const { app, BrowserWindow } = require("electron");
 
 app.whenReady().then(async () => {
   const window = new BrowserWindow({
-    width: 820,
-    height: 690,
+    width: 900,
+    height: 660,
     show: false,
     backgroundColor: "#f4f7fb",
     webPreferences: {
@@ -18,14 +18,20 @@ app.whenReady().then(async () => {
   window.removeMenu();
   await window.loadFile(path.join(__dirname, "..", "src", "index.html"));
   await new Promise((resolve) => setTimeout(resolve, 350));
-  const image = await window.webContents.capturePage();
-  const output = path.join(__dirname, "..", "docs", "winticker-settings.png");
-  fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.writeFileSync(output, image.toPNG());
+  const outputDirectory = path.join(__dirname, "..", "docs");
+  fs.mkdirSync(outputDirectory, { recursive: true });
+  const mainImage = await window.webContents.capturePage();
+  fs.writeFileSync(path.join(outputDirectory, "winticker-main.png"), mainImage.toPNG());
+  const settingsVisible = await window.webContents.executeJavaScript('document.querySelector("#settingsButton").click(); !document.querySelector("#settingsModal").hidden');
+  if (!settingsVisible) throw new Error("Settings modal did not open for capture.");
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const settingsImage = await window.webContents.capturePage();
+  fs.writeFileSync(path.join(outputDirectory, "winticker-settings.png"), settingsImage.toPNG());
+  await window.webContents.executeJavaScript('document.querySelector("#settingsCloseButton").click()');
   await window.webContents.executeJavaScript('document.querySelector(".alert-button").click()');
   await new Promise((resolve) => setTimeout(resolve, 500));
   const alertImage = await window.webContents.capturePage();
-  fs.writeFileSync(path.join(__dirname, "..", "docs", "winticker-alerts.png"), alertImage.toPNG());
+  fs.writeFileSync(path.join(outputDirectory, "winticker-alerts.png"), alertImage.toPNG());
   await window.close();
   app.quit();
 });

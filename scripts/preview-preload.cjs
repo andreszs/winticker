@@ -21,7 +21,6 @@ const sample = {
     metricSequence: "percent",
     pauseOnHover: true,
     pulseOnUpdate: true,
-    brightness: "standard",
   },
   quotes: [
     { symbol: "AAPL", price: 350.42, changePercent: 0.35, currency: "USD" },
@@ -51,7 +50,10 @@ contextBridge.exposeInMainWorld("winTicker", {
   checkForUpdates: async () => ({ status: "current", currentVersion: "0.1.0", latestVersion: "0.1.0", releaseUrl: "https://github.com/andreszs/winticker/releases", message: "WinTicker is up to date." }),
   openExternal: async () => undefined,
   bootstrap: async () => sample,
-  saveSettings: async () => sample,
+  saveSettings: async (settings) => {
+    sample.settings = { ...sample.settings, ...settings };
+    return sample;
+  },
   refreshQuotes: async () => sample,
   searchInstruments: async (query = "") => {
     const term = String(query).trim().toLowerCase();

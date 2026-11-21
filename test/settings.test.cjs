@@ -73,7 +73,7 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(Object.hasOwn(defaults, "separator"), false);
   assert.equal(defaults.pauseOnHover, true);
   assert.equal(defaults.pulseOnUpdate, true);
-  assert.equal(defaults.brightness, "standard");
+  assert.equal(Object.hasOwn(defaults, "brightness"), false);
 
   const customized = normalizeSettings({
     displayMode: "tape", transition: "dissolve", motionSpeed: "fast", holdSeconds: 8,
@@ -93,11 +93,16 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(Object.hasOwn(customized, "separator"), false);
   assert.equal(customized.pauseOnHover, false);
   assert.equal(customized.pulseOnUpdate, false);
-  assert.equal(customized.brightness, "bright");
+  assert.equal(Object.hasOwn(customized, "brightness"), false);
 
   const withoutCompanion = normalizeSettings({ companionDisplay: "none", graphMode: "fixed" });
   assert.equal(withoutCompanion.companionDisplay, "none");
   const migratedHiddenChart = normalizeSettings({ companionDisplay: "price-chart", graphMode: "hidden" });
   assert.equal(migratedHiddenChart.companionDisplay, "none");
   assert.equal(migratedHiddenChart.graphMode, "fixed");
+});
+
+test("drops the retired brightness preference", () => {
+  assert.equal(Object.hasOwn(normalizeSettings({ brightness: "dim" }), "brightness"), false);
+  assert.equal(Object.hasOwn(normalizeSettings({ brightness: "bright" }), "brightness"), false);
 });

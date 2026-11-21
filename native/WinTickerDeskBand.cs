@@ -385,7 +385,7 @@ namespace WinTicker.Native
         private void DrawMatrixBackground(Graphics graphics)
         {
             int pitch = ClientSize.Height >= 36 ? 4 : 3;
-            int alpha = quote.Brightness == "dim" ? 20 : quote.Brightness == "bright" ? 64 : 41;
+            const int alpha = 41;
             Color baseColor = lightTaskbar ? Color.FromArgb(89, 98, 112) : Color.FromArgb(142, 154, 168);
             using (Brush brush = new SolidBrush(Color.FromArgb(alpha, baseColor)))
             {

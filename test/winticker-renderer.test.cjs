@@ -383,11 +383,11 @@ test("rotating cards reserve no companion space when none is selected", () => {
   assert.match(noCompanion, /<clipPath id="textClip"><rect x="1"/);
 });
 
-test("uses discrete brightness levels", () => {
+test("keeps matrix brightness at the standard level", () => {
   const dim = renderAnimatedDeskBandSvg({ current: { quote, symbol: "AAPL", metric: "1.25%" }, brightness: "dim" });
   const bright = renderAnimatedDeskBandSvg({ current: { quote, symbol: "AAPL", metric: "1.25%" }, brightness: "bright" });
-  assert.match(dim, /opacity="0.08"/);
-  assert.match(bright, /opacity="0.25"/);
+  assert.equal(dim, bright);
+  assert.match(dim, /opacity="0.16"/);
 });
 
 test("renders a fixed matrix bell and alternating alert colors", () => {
