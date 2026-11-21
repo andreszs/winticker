@@ -98,22 +98,27 @@ test("draws detailed filled triangles from physical matrix dots", () => {
   assert.doesNotMatch(`${up}${down}${neutral}`, /<polygon|<path/);
 });
 
-test("draws every Yahoo market state as a compact, distinct dot-matrix icon", () => {
+test("draws the supplied 9x7 market icons cell-for-cell with their reference colors", () => {
   const layout = { pitch: 2, activeDot: 1, chartColumns: 19, chartRows: 14 };
-  const colors = {
-    REGULAR: "#39f58a", PRE: "#ffd84d", PREPRE: "#78dfff",
-    POST: "#ff922e", POSTPOST: "#b77aff", CLOSED: "#ffd45c",
+  const dotColors = {
+    c: "#78e4c7", y: "#f1c73c", o: "#f1922c", r: "#f1653a",
+    m: "#d44275", p: "#9257d4", b: "#95bbf2",
   };
-  const icons = Object.entries(colors).map(([state, color]) => {
+  const patterns = {
+    REGULAR: [".........", ".........", "...ccc...", "...ccc...", "...ccc...", ".........", "........."],
+    PRE: [".........", "....y....", "y...y...y", ".y.....y.", "...ooo...", "..ooooo..", "rrrrrrrrr"],
+    PREPRE: [".o..o..o.", ".........", "...yyy...", ".o.yyy.o.", "...yyy...", ".........", ".o..o..o."],
+    POST: [".........", "...rrr...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", ".p.p.p.p.", "........."],
+    POSTPOST: ["...bbb...", "..bb.....", ".bb...y..", ".bb..yyy.", ".bb...y..", "..bb.....", "...bbb..."],
+    CLOSED: ["....bbb..", "...bb....", "..bb.....", "..bb.....", "..bb.....", "...bb....", "....bbb.."],
+  };
+  const icons = Object.entries(patterns).map(([state, pattern]) => {
     const icon = matrixMarketStatus({ marketState: state, instrumentType: "EQUITY" }, layout, "screen");
-    assert.match(icon, new RegExp(`data-market-state="${state}"`));
-    assert.match(icon, new RegExp(color));
-    assert.match(icon, /width="1" height="1"/);
-    assert.ok((icon.match(/<rect/g) || []).length >= 20);
-    const xs = [...icon.matchAll(/ x="(\d+)"/g)].map((match) => Number(match[1]));
-    const ys = [...icon.matchAll(/ y="(\d+)"/g)].map((match) => Number(match[1]));
-    assert.ok(Math.max(...xs) - Math.min(...xs) + 1 <= 25);
-    assert.ok(Math.max(...ys) - Math.min(...ys) + 1 <= 17);
+    const dots = [];
+    pattern.forEach((row, rowIndex) => [...row].forEach((cell, columnIndex) => {
+      if (dotColors[cell]) dots.push(`<rect x="${11 + columnIndex * 2}" y="${7 + rowIndex * 2}" width="1" height="1" fill="${dotColors[cell]}"/>`);
+    }));
+    assert.equal(icon, `<g class="market-status-indicator" data-market-state="${state}">${dots.join("")}</g>`);
     assert.doesNotMatch(icon, /<circle|<polygon|<path/);
     return icon;
   });
@@ -142,7 +147,7 @@ test("renders the selected market indicator in rotating cards and continuous tap
   const card = renderDeskBandSvg({ quote: openQuote, symbol: "AAPL", percent: "+1.25%", theme: "dark" });
   const tape = buildTapeStrip({ items: [{ quote: openQuote, symbol: "AAPL", metric: "1.25%" }] });
   assert.match(card, /data-market-state="REGULAR"/);
-  assert.match(card, /#39f58a/);
+  assert.match(card, /#78e4c7/);
   assert.match(card, /fill="#f4f7fb"/);
   assert.match(tape.svg, /data-market-state="REGULAR"/);
 });
