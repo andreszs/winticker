@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -157,8 +158,8 @@ namespace WinTicker.Native
 
         private object site;
         private bool compositionEnabled;
-        private readonly Timer refreshTimer;
-        private readonly Timer animationTimer;
+        private readonly System.Windows.Forms.Timer refreshTimer;
+        private readonly System.Windows.Forms.Timer animationTimer;
         private readonly ToolTip toolTip;
         private readonly string statePath;
         private readonly string frameDirectory;
@@ -174,12 +175,21 @@ namespace WinTicker.Native
         private Bitmap tapeStrip;
         private DateTime tapeStripWriteTime;
         private string tapeStripPath = String.Empty;
+        private Bitmap matrixBackground;
+        private DateTime matrixBackgroundWriteTime;
+        private string matrixBackgroundPath = String.Empty;
+        private GridMetrics gridMetrics;
         private int tapeOffsetCells;
         private long nextTapeStep;
+        private int refreshWorkerRunning;
+        private int refreshWorkerPending;
+        private long nextThemeCheckTicks;
+        private volatile bool shuttingDown;
 
         public WinTickerDeskBand()
         {
-            Log("Constructor in process " + Process.GetCurrentProcess().ProcessName + " (" + Process.GetCurrentProcess().Id + ")");
+            Log("Constructor v" + typeof(WinTickerDeskBand).Assembly.GetName().Version
+                + " in process " + Process.GetCurrentProcess().ProcessName + " (" + Process.GetCurrentProcess().Id + ")");
             AutoScaleMode = AutoScaleMode.None;
             DoubleBuffered = true;
             Margin = Padding.Empty;
@@ -191,25 +201,24 @@ namespace WinTicker.Native
             statePath = Path.Combine(frameDirectory, "winticker-state.txt");
             metricsPath = Path.Combine(frameDirectory, "winticker-metrics.txt");
             toolTip = new ToolTip();
-            refreshTimer = new Timer();
+            refreshTimer = new System.Windows.Forms.Timer();
             refreshTimer.Interval = 50;
-            refreshTimer.Tick += delegate { RefreshState(); };
-            refreshTimer.Start();
-            animationTimer = new Timer();
+            refreshTimer.Tick += delegate { QueueRefreshState(); };
+            animationTimer = new System.Windows.Forms.Timer();
             animationTimer.Interval = 16;
             animationTimer.Tick += delegate { AdvanceTape(); };
-            animationTimer.Start();
-            ReadTheme();
-            RefreshState();
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
-            if (quote.DisplayMode == "tape" && tapeStrip != null && tapeStrip.Height == ClientSize.Height)
+            if (quote.DisplayMode == "tape" && tapeStrip != null && matrixBackground != null && gridMetrics != null
+                && tapeStrip.Height == ClientSize.Height && matrixBackground.Width == ClientSize.Width
+                && matrixBackground.Height == ClientSize.Height && gridMetrics.Matches(ClientSize.Width, ClientSize.Height, tapeStrip.Width))
             {
-                DrawMatrixBackground(g);
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.DrawImageUnscaled(matrixBackground, 0, 0);
                 DrawTape(g);
                 return;
             }
@@ -271,135 +280,256 @@ namespace WinTicker.Native
             hovered = false;
             base.OnMouseLeave(e);
             nextTapeStep = 0;
-            RefreshState();
+            QueueRefreshState();
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                shuttingDown = true;
+                refreshTimer.Stop();
+                animationTimer.Stop();
                 refreshTimer.Dispose();
                 animationTimer.Dispose();
                 toolTip.Dispose();
                 if (renderedFrame != null) renderedFrame.Dispose();
                 if (tapeStrip != null) tapeStrip.Dispose();
+                if (matrixBackground != null) matrixBackground.Dispose();
             }
             base.Dispose(disposing);
         }
 
-        private void RefreshState()
+        private void QueueRefreshState()
         {
+            if (shuttingDown || IsDisposed || Disposing || !IsHandleCreated) return;
+            if (Interlocked.CompareExchange(ref refreshWorkerRunning, 1, 0) != 0)
+            {
+                Interlocked.Exchange(ref refreshWorkerPending, 1);
+                return;
+            }
+
+            long nowTicks = DateTime.UtcNow.Ticks;
+            bool checkTheme = nowTicks >= nextThemeCheckTicks;
+            if (checkTheme) nextThemeCheckTicks = nowTicks + TimeSpan.TicksPerSecond;
+            RefreshRequest request = new RefreshRequest {
+                RawState = rawState,
+                Quote = quote,
+                LightTaskbar = lightTaskbar,
+                CheckTheme = checkTheme,
+                Width = ClientSize.Width,
+                Height = ClientSize.Height,
+                Hovered = hovered,
+                RenderedFramePath = renderedFramePath,
+                RenderedFrameWriteTime = renderedFrameWriteTime,
+                TapeStripPath = tapeStripPath,
+                TapeStripWriteTime = tapeStripWriteTime,
+                MatrixBackgroundPath = matrixBackgroundPath,
+                MatrixBackgroundWriteTime = matrixBackgroundWriteTime
+            };
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                RefreshResult result = null;
+                try { result = LoadRefreshState(request); }
+                catch { }
+
+                if (result == null || shuttingDown || IsDisposed)
+                {
+                    if (result != null) result.DisposeImages();
+                    Interlocked.Exchange(ref refreshWorkerRunning, 0);
+                    Interlocked.Exchange(ref refreshWorkerPending, 0);
+                    return;
+                }
+
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        try
+                        {
+                            if (shuttingDown || IsDisposed) result.DisposeImages();
+                            else ApplyRefreshState(result);
+                        }
+                        finally { CompleteRefreshWorker(); }
+                    });
+                }
+                catch
+                {
+                    result.DisposeImages();
+                    Interlocked.Exchange(ref refreshWorkerRunning, 0);
+                    Interlocked.Exchange(ref refreshWorkerPending, 0);
+                }
+            });
+        }
+
+        private RefreshResult LoadRefreshState(RefreshRequest request)
+        {
+            RefreshResult result = new RefreshResult();
             try
             {
+                result.RawState = request.RawState;
+                result.Quote = request.Quote;
+                result.LightTaskbar = request.CheckTheme ? ReadLightTaskbarTheme() : request.LightTaskbar;
+
                 if (File.Exists(statePath))
                 {
                     string next = File.ReadAllText(statePath);
-                    if (next != rawState)
+                    if (next != request.RawState)
                     {
-                        QuoteState previous = quote;
-                        QuoteState parsed = QuoteState.Parse(next);
-                        rawState = next;
-                        quote = parsed;
-                        if (previous.DisplayMode != parsed.DisplayMode || previous.ScrollDirection != parsed.ScrollDirection)
-                        {
-                            tapeOffsetCells = 0;
-                            nextTapeStep = 0;
-                        }
-                        toolTip.SetToolTip(this, parsed.ToolTip);
+                        result.RawState = next;
+                        result.Quote = QuoteState.Parse(next);
                     }
                 }
-                ReadTheme();
-                PublishMetrics();
-                RefreshTapeStrip();
-                if (quote.AlertActive || !(hovered && quote.PauseOnHover)) RefreshFrame();
+
+                QuoteState nextQuote = result.Quote;
+                string theme = result.LightTaskbar ? "light" : "dark";
+                if (nextQuote.DisplayMode == "tape")
+                {
+                    string gridManifestPath = Path.Combine(frameDirectory, "winticker-grid-" + theme + ".txt");
+                    result.GridMetrics = GridMetrics.Load(gridManifestPath, request.Width, request.Height);
+                    string nextTapePath = Path.Combine(frameDirectory, "winticker-tape-" + theme + ".png");
+                    result.TapeStrip = LoadChangedBitmap(nextTapePath, request.TapeStripPath,
+                        request.TapeStripWriteTime, request.Width, request.Height, true, out result.TapeStripWriteTime);
+                    if (result.TapeStrip != null) result.TapeStripPath = nextTapePath;
+                    string nextBackgroundPath = Path.Combine(frameDirectory, "winticker-grid-" + theme + ".png");
+                    result.MatrixBackground = LoadChangedBitmap(nextBackgroundPath, request.MatrixBackgroundPath,
+                        request.MatrixBackgroundWriteTime, request.Width, request.Height, false, out result.MatrixBackgroundWriteTime);
+                    if (result.MatrixBackground != null) result.MatrixBackgroundPath = nextBackgroundPath;
+                }
+
+                if (nextQuote.AlertActive || !(request.Hovered && nextQuote.PauseOnHover))
+                {
+                    string nextFramePath = Path.Combine(frameDirectory, "winticker-frame-" + theme + ".png");
+                    result.RenderedFrame = LoadChangedBitmap(nextFramePath, request.RenderedFramePath,
+                        request.RenderedFrameWriteTime, request.Width, request.Height, false, out result.RenderedFrameWriteTime);
+                    if (result.RenderedFrame != null) result.RenderedFramePath = nextFramePath;
+                }
+                return result;
             }
             catch
             {
-                // Keep the last valid quote while the producer replaces the file.
+                result.DisposeImages();
+                return null;
             }
         }
 
-        private void RefreshFrame()
+        private static Bitmap LoadChangedBitmap(string path, string previousPath, DateTime previousWriteTime,
+            int width, int height, bool allowWide, out DateTime writeTime)
         {
-            string nextPath = Path.Combine(frameDirectory, lightTaskbar ? "winticker-frame-light.png" : "winticker-frame-dark.png");
-            if (!File.Exists(nextPath)) return;
-            DateTime nextWriteTime = File.GetLastWriteTimeUtc(nextPath);
-            if (nextPath == renderedFramePath && nextWriteTime == renderedFrameWriteTime) return;
+            writeTime = DateTime.MinValue;
+            if (!File.Exists(path)) return null;
+            writeTime = File.GetLastWriteTimeUtc(path);
+            if (path == previousPath && writeTime == previousWriteTime) return null;
 
-            Bitmap nextFrame;
-            using (FileStream stream = new FileStream(nextPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (Image source = Image.FromStream(stream))
             {
-                if (source.Width != ClientSize.Width || source.Height != ClientSize.Height) return;
-                nextFrame = new Bitmap(source);
+                if (source.Height != height || (allowWide ? source.Width <= 0 : source.Width != width)) return null;
+                return new Bitmap(source);
             }
-            Bitmap previous = renderedFrame;
-            renderedFrame = nextFrame;
-            renderedFramePath = nextPath;
-            renderedFrameWriteTime = nextWriteTime;
-            if (previous != null) previous.Dispose();
-            Invalidate();
         }
 
-        private void RefreshTapeStrip()
+        private void ApplyRefreshState(RefreshResult result)
         {
-            if (quote.DisplayMode != "tape") return;
-            string nextPath = Path.Combine(frameDirectory, lightTaskbar ? "winticker-tape-light.png" : "winticker-tape-dark.png");
-            if (!File.Exists(nextPath)) return;
-            DateTime nextWriteTime = File.GetLastWriteTimeUtc(nextPath);
-            if (nextPath == tapeStripPath && nextWriteTime == tapeStripWriteTime) return;
-
-            Bitmap nextStrip;
-            using (FileStream stream = new FileStream(nextPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (Image source = Image.FromStream(stream))
+            bool repaint = false;
+            if (result.RawState != rawState)
             {
-                if (source.Width <= 0 || source.Height != ClientSize.Height) return;
-                nextStrip = new Bitmap(source);
+                QuoteState previous = quote;
+                rawState = result.RawState;
+                quote = result.Quote;
+                if (previous.DisplayMode != quote.DisplayMode || previous.ScrollDirection != quote.ScrollDirection)
+                {
+                    tapeOffsetCells = 0;
+                    nextTapeStep = 0;
+                }
+                toolTip.SetToolTip(this, quote.ToolTip);
             }
-            bool preserveOffset = tapeStrip != null && nextPath == tapeStripPath;
-            int pitch = ClientSize.Height >= 36 ? 4 : 3;
-            int nextCells = Math.Max(1, nextStrip.Width / pitch);
-            Bitmap previous = tapeStrip;
-            tapeStrip = nextStrip;
-            tapeStripPath = nextPath;
-            tapeStripWriteTime = nextWriteTime;
-            tapeOffsetCells = preserveOffset ? tapeOffsetCells % nextCells : 0;
-            nextTapeStep = 0;
-            if (previous != null) previous.Dispose();
-            Invalidate();
+            lightTaskbar = result.LightTaskbar;
+            PublishMetrics();
+
+            if (result.GridMetrics != null) gridMetrics = result.GridMetrics;
+
+            if (result.MatrixBackground != null)
+            {
+                if (quote.DisplayMode == "tape" && result.MatrixBackground.Width == ClientSize.Width
+                    && result.MatrixBackground.Height == ClientSize.Height && gridMetrics != null)
+                {
+                    Bitmap previous = matrixBackground;
+                    matrixBackground = result.MatrixBackground;
+                    result.MatrixBackground = null;
+                    matrixBackgroundPath = result.MatrixBackgroundPath;
+                    matrixBackgroundWriteTime = result.MatrixBackgroundWriteTime;
+                    if (previous != null) previous.Dispose();
+                    repaint = true;
+                }
+                else result.MatrixBackground.Dispose();
+            }
+
+            if (result.TapeStrip != null)
+            {
+                if (quote.DisplayMode == "tape" && result.TapeStrip.Height == ClientSize.Height
+                    && gridMetrics != null && gridMetrics.Matches(ClientSize.Width, ClientSize.Height, result.TapeStrip.Width))
+                {
+                    string nextPath = result.TapeStripPath;
+                    Bitmap nextStrip = result.TapeStrip;
+                    bool preserveOffset = tapeStrip != null && nextPath == tapeStripPath;
+                    int nextCells = Math.Max(1, nextStrip.Width / gridMetrics.Pitch);
+                    Bitmap previous = tapeStrip;
+                    tapeStrip = nextStrip;
+                    result.TapeStrip = null;
+                    tapeStripPath = nextPath;
+                    tapeStripWriteTime = result.TapeStripWriteTime;
+                    tapeOffsetCells = preserveOffset ? tapeOffsetCells % nextCells : 0;
+                    nextTapeStep = 0;
+                    if (previous != null) previous.Dispose();
+                    repaint = true;
+                }
+                else result.TapeStrip.Dispose();
+            }
+
+            if (result.RenderedFrame != null)
+            {
+                if (result.RenderedFrame.Width == ClientSize.Width && result.RenderedFrame.Height == ClientSize.Height
+                    && (quote.AlertActive || !(hovered && quote.PauseOnHover)))
+                {
+                    Bitmap previous = renderedFrame;
+                    renderedFrame = result.RenderedFrame;
+                    result.RenderedFrame = null;
+                    renderedFramePath = result.RenderedFramePath;
+                    renderedFrameWriteTime = result.RenderedFrameWriteTime;
+                    if (previous != null) previous.Dispose();
+                    repaint = true;
+                }
+                else result.RenderedFrame.Dispose();
+            }
+            if (repaint) Invalidate();
+        }
+
+        private void CompleteRefreshWorker()
+        {
+            Interlocked.Exchange(ref refreshWorkerRunning, 0);
+            if (Interlocked.Exchange(ref refreshWorkerPending, 0) != 0) QueueRefreshState();
         }
 
         private void AdvanceTape()
         {
-            if (quote.DisplayMode != "tape" || tapeStrip == null || (hovered && quote.PauseOnHover)) return;
+            if (quote.DisplayMode != "tape" || tapeStrip == null || gridMetrics == null
+                || !gridMetrics.Matches(ClientSize.Width, ClientSize.Height, tapeStrip.Width)
+                || (hovered && quote.PauseOnHover)) return;
             long now = Stopwatch.GetTimestamp();
             if (nextTapeStep != 0 && now < nextTapeStep) return;
             int interval = quote.MotionSpeed == "fast" ? 32 : quote.MotionSpeed == "slow" ? 80 : 48;
             nextTapeStep = now + (Stopwatch.Frequency * interval / 1000);
-            int pitch = ClientSize.Height >= 36 ? 4 : 3;
-            int cells = Math.Max(1, tapeStrip.Width / pitch);
+            int cells = Math.Max(1, tapeStrip.Width / gridMetrics.Pitch);
             tapeOffsetCells = (tapeOffsetCells + 1) % cells;
             Invalidate();
         }
 
-        private void DrawMatrixBackground(Graphics graphics)
-        {
-            int pitch = ClientSize.Height >= 36 ? 4 : 3;
-            const int alpha = 41;
-            Color baseColor = lightTaskbar ? Color.FromArgb(89, 98, 112) : Color.FromArgb(142, 154, 168);
-            using (Brush brush = new SolidBrush(Color.FromArgb(alpha, baseColor)))
-            {
-                for (int y = 1; y < ClientSize.Height; y += pitch)
-                    for (int x = 1; x < ClientSize.Width; x += pitch)
-                        graphics.FillRectangle(brush, x, y, 1, 1);
-            }
-        }
-
         private void DrawTape(Graphics graphics)
         {
-            if (tapeStrip == null || tapeStrip.Width <= 0) return;
-            int pitch = ClientSize.Height >= 36 ? 4 : 3;
-            int offset = (tapeOffsetCells * pitch) % tapeStrip.Width;
+            if (tapeStrip == null || tapeStrip.Width <= 0 || gridMetrics == null) return;
+            int offset = (tapeOffsetCells * gridMetrics.Pitch) % tapeStrip.Width;
             if (quote.ScrollDirection == "right" && offset != 0) offset = tapeStrip.Width - offset;
             graphics.CompositingMode = CompositingMode.SourceOver;
             graphics.CompositingQuality = CompositingQuality.HighSpeed;
@@ -432,17 +562,17 @@ namespace WinTicker.Native
             rawMetrics = next;
         }
 
-        private void ReadTheme()
+        private static bool ReadLightTaskbarTheme()
         {
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 {
                     object value = key == null ? null : key.GetValue("SystemUsesLightTheme");
-                    lightTaskbar = value != null && Convert.ToInt32(value) != 0;
+                    return value != null && Convert.ToInt32(value) != 0;
                 }
             }
-            catch { lightTaskbar = false; }
+            catch { return false; }
         }
 
         private static void LaunchSettings(string extraArguments = "")
@@ -495,6 +625,7 @@ namespace WinTicker.Native
                 NativeMethods.ShowWindow(Handle, 5);
                 refreshTimer.Start();
                 animationTimer.Start();
+                QueueRefreshState();
                 Log("SetSite completed. Parent=" + parent + ", child=" + Handle);
                 return HResults.S_OK;
             }
@@ -521,7 +652,7 @@ namespace WinTicker.Native
 
         public int GetWindow(out IntPtr phwnd) { phwnd = Handle; return HResults.S_OK; }
         public int ContextSensitiveHelp(bool fEnterMode) { return HResults.E_NOTIMPL; }
-        public int ShowDW(bool fShow) { if (fShow) { refreshTimer.Start(); animationTimer.Start(); } if (IsHandleCreated) NativeMethods.ShowWindow(Handle, fShow ? 5 : 0); return HResults.S_OK; }
+        public int ShowDW(bool fShow) { if (fShow) { refreshTimer.Start(); animationTimer.Start(); QueueRefreshState(); } if (IsHandleCreated) NativeMethods.ShowWindow(Handle, fShow ? 5 : 0); return HResults.S_OK; }
         public int CloseDW(uint dwReserved) { refreshTimer.Stop(); animationTimer.Stop(); if (IsHandleCreated) NativeMethods.ShowWindow(Handle, 0); return HResults.S_OK; }
         public int ResizeBorderDW(IntPtr prcBorder, object punkToolbarSite, bool fReserved) { return HResults.E_NOTIMPL; }
 
@@ -559,6 +690,95 @@ namespace WinTicker.Native
                 File.AppendAllText(Path.Combine(directory, "winticker.log"), DateTime.Now.ToString("O") + " " + message + Environment.NewLine);
             }
             catch { }
+        }
+
+        private sealed class RefreshRequest
+        {
+            internal string RawState;
+            internal QuoteState Quote;
+            internal bool LightTaskbar;
+            internal bool CheckTheme;
+            internal int Width;
+            internal int Height;
+            internal bool Hovered;
+            internal string RenderedFramePath;
+            internal DateTime RenderedFrameWriteTime;
+            internal string TapeStripPath;
+            internal DateTime TapeStripWriteTime;
+            internal string MatrixBackgroundPath;
+            internal DateTime MatrixBackgroundWriteTime;
+        }
+
+        private sealed class RefreshResult
+        {
+            internal string RawState;
+            internal QuoteState Quote;
+            internal bool LightTaskbar;
+            internal Bitmap RenderedFrame;
+            internal string RenderedFramePath;
+            internal DateTime RenderedFrameWriteTime;
+            internal Bitmap TapeStrip;
+            internal string TapeStripPath;
+            internal DateTime TapeStripWriteTime;
+            internal Bitmap MatrixBackground;
+            internal string MatrixBackgroundPath;
+            internal DateTime MatrixBackgroundWriteTime;
+            internal GridMetrics GridMetrics;
+
+            internal void DisposeImages()
+            {
+                if (RenderedFrame != null) RenderedFrame.Dispose();
+                if (TapeStrip != null) TapeStrip.Dispose();
+                if (MatrixBackground != null) MatrixBackground.Dispose();
+            }
+        }
+
+        private sealed class GridMetrics
+        {
+            internal int Width;
+            internal int Height;
+            internal int Pitch;
+            internal int OriginX;
+            internal int OriginY;
+            internal int DotOffsetX;
+            internal int DotOffsetY;
+            internal int DotSize;
+            internal int Columns;
+            internal int Rows;
+            internal int RemainderX;
+            internal int RemainderY;
+
+            internal bool Matches(int width, int height, int stripWidth)
+            {
+                return Width == width && Height == height && Pitch > 0 && DotSize > 0 && DotSize <= Pitch
+                    && OriginX >= 0 && OriginY >= 0 && DotOffsetX >= 0 && DotOffsetX < Pitch
+                    && DotOffsetY >= 0 && DotOffsetY < Pitch && Columns >= 0 && Rows >= 0
+                    && RemainderX >= 0 && RemainderX < Pitch && RemainderY >= 0 && RemainderY < Pitch
+                    && OriginX + Columns * Pitch + RemainderX == Width
+                    && OriginY + Rows * Pitch + RemainderY == Height
+                    && stripWidth > 0 && stripWidth % Pitch == 0;
+            }
+
+            internal static GridMetrics Load(string path, int expectedWidth, int expectedHeight)
+            {
+                try
+                {
+                    if (!File.Exists(path)) return null;
+                    string[] parts = File.ReadAllText(path).Trim().Split('\t');
+                    if (parts.Length != 13 || parts[0] != "1") return null;
+                    int[] values = new int[12];
+                    for (int index = 0; index < values.Length; index += 1)
+                        if (!Int32.TryParse(parts[index + 1], out values[index])) return null;
+                    GridMetrics metrics = new GridMetrics {
+                        Width = values[0], Height = values[1], Pitch = values[2],
+                        OriginX = values[3], OriginY = values[4], DotOffsetX = values[5],
+                        DotOffsetY = values[6], DotSize = values[7], Columns = values[8],
+                        Rows = values[9], RemainderX = values[10], RemainderY = values[11]
+                    };
+                    return metrics.Width == expectedWidth && metrics.Height == expectedHeight ? metrics : null;
+                }
+                catch { return null; }
+            }
         }
 
         private sealed class QuoteState

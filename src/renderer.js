@@ -1,5 +1,5 @@
 const state = {
-  settings: null, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
+  settings: null, appBarPlatform: {}, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
   refreshing: false, dirty: false, settingsSaving: false, appVersion: null, updateStatus: null,
   alertEditor: { symbol: null, editingId: null, returnFocus: null },
   quoteError: { symbol: null, returnFocus: null },
@@ -29,7 +29,7 @@ const elements = {
   alpacaKeyId: document.querySelector("#alpacaKeyId"), alpacaSecretKey: document.querySelector("#alpacaSecretKey"), alpacaConnectButton: document.querySelector("#alpacaConnectButton"), alpacaClearButton: document.querySelector("#alpacaClearButton"),
   finnhubCredentials: document.querySelector("#finnhubCredentials"), finnhubCredentialStatus: document.querySelector("#finnhubCredentialStatus"), finnhubStreamStatus: document.querySelector("#finnhubStreamStatus"),
   finnhubApiKey: document.querySelector("#finnhubApiKey"), finnhubConnectButton: document.querySelector("#finnhubConnectButton"), finnhubClearButton: document.querySelector("#finnhubClearButton"),
-  theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"),
+  theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"), useAppBar: document.querySelector("#useAppBar"), appBarDescription: document.querySelector("#appBarDescription"),
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
   holdSeconds: document.querySelector("#holdSeconds"), scrollDirection: document.querySelector("#scrollDirection"),
@@ -180,8 +180,15 @@ function setSettingsBusy(busy) {
 }
 
 function updateSettingsAvailability() {
+  const appBar = elements.useAppBar.classList.contains("on") || Boolean(state.appBarPlatform?.required);
+  if (appBar) elements.displayMode.value = "tape";
   const tape = elements.displayMode.value === "tape";
+  elements.displayMode.disabled = appBar;
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
+  elements.useAppBar.disabled = Boolean(state.appBarPlatform?.required);
+  elements.appBarDescription.textContent = state.appBarPlatform?.required
+    ? "Windows 11 does not support DeskBands, so the top AppBar and continuous tape are the only available ticker host and mode."
+    : "Show the ticker across the top of the primary monitor, reserve that desktop space, and use continuous tape.";
   const provider = elements.dataProvider.value;
   const streaming = provider === "alpaca" || provider === "finnhub";
   elements.alpacaCredentials.hidden = provider !== "alpaca";
@@ -569,7 +576,7 @@ function confirmPickerSelection() {
 
 function renderSettings() {
   elements.dataProvider.value = state.settings.dataProvider || "yahoo"; elements.refreshMinutes.value = String(state.settings.refreshMinutes); elements.theme.value = state.settings.theme;
-  for (const [control, enabled] of [[elements.launchAtLogin, state.settings.launchAtLogin], [elements.showTitle, state.settings.showTitle], [elements.showExtendedHours, state.settings.showExtendedHours], [elements.pauseOnHover, state.settings.pauseOnHover], [elements.pulseOnUpdate, state.settings.pulseOnUpdate]]) {
+  for (const [control, enabled] of [[elements.launchAtLogin, state.settings.launchAtLogin], [elements.useAppBar, state.settings.useAppBar], [elements.showTitle, state.settings.showTitle], [elements.showExtendedHours, state.settings.showExtendedHours], [elements.pauseOnHover, state.settings.pauseOnHover], [elements.pulseOnUpdate, state.settings.pulseOnUpdate]]) {
     control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled));
   }
   elements.displayMode.value = state.settings.displayMode; elements.transition.value = state.settings.transition; elements.motionSpeed.value = state.settings.motionSpeed;
@@ -594,6 +601,7 @@ function renderSettings() {
 function settingsPayload(symbols) {
   const instruments = symbols.map((symbol) => instrumentDetails(symbol));
   return { symbols, instruments, dataProvider: elements.dataProvider.value, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
+    useAppBar: elements.useAppBar.classList.contains("on"),
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
     showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
@@ -745,7 +753,7 @@ async function checkForUpdates() {
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
-  state.settings = snapshot.settings; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
+  state.settings = snapshot.settings; state.appBarPlatform = snapshot.appBarPlatform || {}; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
   const persistedMetadata = new Map((snapshot.settings.instruments || []).map((item) => [item.symbol, item]));
   for (const [symbol, item] of state.instrumentMetadata) {
     if (snapshot.settings.symbols.includes(symbol) && !persistedMetadata.has(symbol)) persistedMetadata.set(symbol, item);
@@ -822,8 +830,9 @@ elements.themeToggleButton.addEventListener("click", () => {
   const next = THEME_SEQUENCE[(THEME_SEQUENCE.indexOf(current) + 1) % THEME_SEQUENCE.length];
   elements.theme.value = next; applyTheme(next); renderThemeToggle(next); void saveModalSettings();
 });
-function bindSavedToggle(control) { control.addEventListener("click", () => { const enabled = !control.classList.contains("on"); control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled)); void saveModalSettings(); }); }
+function bindSavedToggle(control, onChange = () => {}) { control.addEventListener("click", () => { const enabled = !control.classList.contains("on"); control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled)); onChange(enabled); void saveModalSettings(); }); }
 [elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.pauseOnHover, elements.pulseOnUpdate].forEach(bindSavedToggle);
+bindSavedToggle(elements.useAppBar, (enabled) => { if (enabled) elements.displayMode.value = "tape"; updateSettingsAvailability(); });
 elements.alpacaConnectButton.addEventListener("click", () => void saveAlpacaCredentials());
 elements.alpacaClearButton.addEventListener("click", () => void clearAlpacaCredentials());
 elements.alpacaSecretKey.addEventListener("keydown", (event) => { if (event.key === "Enter") void saveAlpacaCredentials(); });

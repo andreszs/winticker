@@ -69,6 +69,17 @@ test("launches with Windows by default and allows opting out", () => {
   assert.equal(normalizeSettings({ launchAtLogin: false }).launchAtLogin, false);
 });
 
+test("keeps the top AppBar opt-in by default", () => {
+  assert.equal(normalizeSettings({}).useAppBar, false);
+  assert.equal(normalizeSettings({ useAppBar: true }).useAppBar, true);
+  assert.equal(normalizeSettings({ useAppBar: "true" }).useAppBar, false);
+});
+
+test("forces continuous tape whenever the top AppBar is active", () => {
+  assert.equal(normalizeSettings({ useAppBar: true, displayMode: "rotate" }).displayMode, "tape");
+  assert.equal(normalizeSettings({ useAppBar: false, displayMode: "rotate" }).displayMode, "rotate");
+});
+
 test("includes extended hours by default and allows disabling them", () => {
   assert.equal(normalizeSettings({}).showExtendedHours, true);
   assert.equal(normalizeSettings({ showExtendedHours: false }).showExtendedHours, false);

@@ -7,11 +7,12 @@
   "license": "MIT",
   "main": "electron/main.cjs",
   "scripts": {
-    "start": "npm run icons:build --silent && electron .",
+    "start": "npm run icons:build --silent && npm run appbar:build --silent && electron .",
     "test": "node --test",
     "check": "node --check electron/main.cjs && node --check electron/preload.cjs && node --check src/renderer.js && node --test",
     "capture-ui": "electron scripts/capture-ui.cjs",
     "icons:build": "node scripts/build-icons.cjs",
+    "appbar:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-appbar.ps1",
     "shortcut:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcut.ps1",
     "deskband:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-deskband.ps1",
     "deskband:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-deskband.ps1"

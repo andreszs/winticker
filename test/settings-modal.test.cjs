@@ -14,13 +14,27 @@ test("opens settings from an ADB Device Suite-style gear button", () => {
   assert.match(html, /class="modal-backdrop" id="settingsModal"[^>]+hidden/);
   assert.match(html, /class="modal settings-modal"[^>]+role="dialog"/);
   assert.match(html, /<span class="eyebrow">APPLICATION<\/span><h2 id="settingsTitle">Settings<\/h2>/);
-  for (const id of ["displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "metricSequence", "pauseOnHover", "pulseOnUpdate"]) {
+  for (const id of ["useAppBar", "displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "metricSequence", "pauseOnHover", "pulseOnUpdate"]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.doesNotMatch(html, /id="brightness"|Matrix brightness|id="companionDisplay"|Quote companion|id="previewMarketStates"|Preview market states|id="graphMode"|Mini graph|Price Chart/);
   assert.doesNotMatch(html, /Tape separator|id="separator"/);
   assert.doesNotMatch(renderer, /elements\.separator/);
   assert.doesNotMatch(renderer, /companionDisplay|previewMarketStates|graphMode/);
+});
+
+test("offers the mutually exclusive top AppBar host and locks it on Windows 11", () => {
+  assert.match(html, /id="useAppBar"[^>]+role="switch"/);
+  assert.match(renderer, /useAppBar: elements\.useAppBar\.classList\.contains\("on"\)/);
+  assert.match(renderer, /elements\.useAppBar\.disabled = Boolean\(state\.appBarPlatform\?\.required\)/);
+  assert.match(main, /windowsBuildNumber\(\) >= 22000/);
+  assert.match(main, /syncAppBarMode\(\)/);
+});
+
+test("forces continuous tape and disables the mode selector while AppBar is active", () => {
+  assert.match(renderer, /if \(appBar\) elements\.displayMode\.value = "tape"/);
+  assert.match(renderer, /elements\.displayMode\.disabled = appBar/);
+  assert.match(renderer, /bindSavedToggle\(elements\.useAppBar,[\s\S]+displayMode\.value = "tape"/);
 });
 
 test("matches the reference modal geometry and backdrop treatment", () => {

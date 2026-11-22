@@ -1,6 +1,8 @@
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { randomInt, randomUUID } = require("node:crypto");
+const { spawn, spawnSync } = require("node:child_process");
 const sharp = require("sharp");
 const {
   app,
@@ -37,7 +39,7 @@ const {
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
 const { classifyProviderFailure } = require("../lib/provider-errors.cjs");
-const { buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildGridBackground, buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -63,6 +65,7 @@ const { editContextMenuTemplate } = require("../lib/edit-context-menu.cjs");
 const { failedMarketStatus } = require("../lib/provider-market-status.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
+const appBarExecutablePath = path.resolve(__dirname, "..", "native", "bin", "WinTickerAppBar.exe");
 const WINDOWS_APP_ID = "net.argim.winticker";
 const WINDOWS_TOAST_ACTIVATOR = "7D1A4D58-9176-4E64-AD30-2F0A5A8E8146";
 
@@ -102,6 +105,7 @@ let finnhubReconnectTimer = null;
 let finnhubPublishTimer = null;
 let finnhubStreamState = "disconnected";
 let cachedFinnhubApiKey = null;
+let appBarProcess = null;
 const providerMarketStatusCache = new Map();
 const providerMarketStatusPromises = new Map();
 let pendingFrame = null;
@@ -257,6 +261,63 @@ function loadSettings() {
       settings = normalizeSettings(DEFAULT_SETTINGS);
     }
   }
+  if (requiresAppBar() && !settings.useAppBar) {
+    settings = normalizeSettings({ ...settings, useAppBar: true });
+    persistSettings();
+  }
+}
+
+function windowsBuildNumber() {
+  if (process.platform !== "win32") return 0;
+  const build = Number(String(os.release()).split(".")[2]);
+  return Number.isFinite(build) ? build : 0;
+}
+
+function requiresAppBar() {
+  return process.platform === "win32" && windowsBuildNumber() >= 22000;
+}
+
+function appBarPlatform() {
+  return {
+    supported: process.platform === "win32",
+    required: requiresAppBar(),
+    windowsBuild: windowsBuildNumber(),
+  };
+}
+
+function stopAppBar() {
+  if (process.platform !== "win32" || !fs.existsSync(appBarExecutablePath)) return;
+  try {
+    spawnSync(appBarExecutablePath, ["--stop"], { windowsHide: true, timeout: 4000, stdio: "ignore" });
+  } catch (error) {
+    console.error("Could not stop the WinTicker AppBar:", error);
+  }
+  appBarProcess = null;
+}
+
+function syncAppBarMode() {
+  if (process.platform !== "win32") return;
+  if (!settings.useAppBar) {
+    stopAppBar();
+    return;
+  }
+  if (!fs.existsSync(appBarExecutablePath)) {
+    console.error(`WinTicker AppBar host is missing: ${appBarExecutablePath}`);
+    return;
+  }
+  if (appBarProcess && appBarProcess.exitCode === null && !appBarProcess.killed) return;
+  try {
+    appBarProcess = spawn(appBarExecutablePath, [`--parent-pid=${process.pid}`], {
+      detached: true,
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    appBarProcess.once("exit", () => { appBarProcess = null; });
+    appBarProcess.unref();
+  } catch (error) {
+    appBarProcess = null;
+    console.error("Could not start the WinTicker AppBar:", error);
+  }
 }
 
 function persistSettings() {
@@ -399,6 +460,8 @@ function frameTargets() {
       stateName: "winticker-state.txt",
       frameName: (theme) => `winticker-frame-${theme}.png`,
       tapeName: (theme) => `winticker-tape-${theme}.png`,
+      gridImageName: (theme) => `winticker-grid-${theme}.png`,
+      gridManifestName: (theme) => `winticker-grid-${theme}.txt`,
     },
     {
       directory: path.join(localData, "TickerPin"),
@@ -406,6 +469,8 @@ function frameTargets() {
       stateName: "deskband-state.txt",
       frameName: (theme) => `deskband-frame-${theme}.png`,
       tapeName: (theme) => `deskband-tape-${theme}.png`,
+      gridImageName: (theme) => `deskband-grid-${theme}.png`,
+      gridManifestName: (theme) => `deskband-grid-${theme}.txt`,
     },
   ];
 }
@@ -416,7 +481,7 @@ function readDeskBandMetrics(target) {
     const width = Number(widthValue);
     const height = Number(heightValue);
     const dpi = Number(dpiValue);
-    if (width >= 120 && width <= 800 && height >= 20 && height <= 100) {
+    if (width >= 120 && width <= 16384 && height >= 20 && height <= 256) {
       return { width, height, dpi: Number.isFinite(dpi) ? dpi : 96, theme: themeValue === "light" ? "light" : "dark" };
     }
   } catch {
@@ -545,6 +610,7 @@ function frameOptions() {
     theme: metrics.theme,
     width: metrics.width,
     height: metrics.height,
+    dpiScale: metrics.dpi / 96,
     items,
     current,
     next,
@@ -567,14 +633,20 @@ async function renderFrame(job) {
     const signature = JSON.stringify(visualState);
     if (signature === tapeRenderSignature) return;
     const strip = buildTapeStrip(job);
-    const [stripImage, fallbackImage] = await Promise.all([
+    const background = buildGridBackground(job);
+    const [stripImage, backgroundImage, fallbackImage] = await Promise.all([
       sharp(Buffer.from(strip.svg)).png().toBuffer(),
+      sharp(Buffer.from(background.svg)).png().toBuffer(),
       sharp(Buffer.from(renderAnimatedDeskBandSvg({ ...job, tapeOffsetCells: 0 }))).png().toBuffer(),
     ]);
     for (const target of targets) {
       fs.mkdirSync(target.directory, { recursive: true });
       writeFrameFile(path.join(target.directory, target.tapeName(job.theme)), stripImage);
+      writeFrameFile(path.join(target.directory, target.gridImageName(job.theme)), backgroundImage);
       writeFrameFile(path.join(target.directory, target.frameName(job.theme)), fallbackImage);
+      // Written last: the manifest is the commit marker for the matching grid
+      // image and transparent strip.
+      writeFrameFile(path.join(target.directory, target.gridManifestName(job.theme)), Buffer.from(background.manifest, "utf8"));
     }
     tapeRenderSignature = signature;
     return;
@@ -704,6 +776,7 @@ function send(channel, payload) {
 function snapshot() {
   return {
     settings,
+    appBarPlatform: appBarPlatform(),
     providerCredentials: providerCredentialSummary(),
     quotes: settings.symbols.map((symbol) => {
       const quote = quotes.get(symbol) || { symbol };
@@ -1493,7 +1566,7 @@ function registerIpc() {
   });
   ipcMain.handle("settings:save", async (_event, input) => {
     const previous = settings;
-    const next = normalizeSettings(input);
+    const next = normalizeSettings({ ...input, useAppBar: requiresAppBar() ? true : input?.useAppBar });
     const symbolsChanged = previous.symbols.join("\0") !== next.symbols.join("\0");
     const providerChanged = previous.dataProvider !== next.dataProvider;
     const refreshRequired = previous.showExtendedHours !== next.showExtendedHours
@@ -1541,6 +1614,7 @@ function registerIpc() {
     currentIndex = Math.min(currentIndex, settings.symbols.length - 1);
     persistSettings();
     applyLoginSetting();
+    syncAppBarMode();
     if (resetRequired) {
       startTimers();
     } else {
@@ -1563,7 +1637,7 @@ app.on("second-instance", (_event, commandLine) => {
   if (alertId) acknowledgeAlert(alertId);
   else if (!shouldStartHidden(commandLine)) showWindow();
 });
-app.on("before-quit", () => { quitting = true; stopProviderStreams(); });
+app.on("before-quit", () => { quitting = true; stopProviderStreams(); stopAppBar(); });
 app.on("window-all-closed", () => {
   // WinTicker keeps running in the Windows taskbar and notification area.
 });
@@ -1577,6 +1651,7 @@ app.whenReady().then(async () => {
   ensureNotificationShortcut();
   if (process.platform === "win32") Notification.handleActivation(parseAlertActivation);
   applyLoginSetting();
+  syncAppBarMode();
   writeDeskBandState(currentSymbol(), null, "Loading quote…");
   createWindow(!startHidden);
   startTimers();
