@@ -336,7 +336,9 @@ function ensureInstrumentMetadata() {
 
 async function hydrateInstrumentMetadata() {
   const current = new Map((settings.instruments || []).map((item) => [item.symbol, item]));
+  const visible = new Set(visibleSymbols());
   const unresolved = settings.symbols.filter((symbol) => {
+    if (!visible.has(symbol)) return false;
     const item = current.get(symbol);
     return !item || !item.name || item.name === symbol;
   });
@@ -435,9 +437,15 @@ function failureMetric(failure) {
 }
 
 function currentSymbol() {
-  if (!settings.symbols.length) return "WT";
-  currentIndex = ((currentIndex % settings.symbols.length) + settings.symbols.length) % settings.symbols.length;
-  return settings.symbols[currentIndex];
+  const symbols = visibleSymbols();
+  if (!symbols.length) return "WT";
+  currentIndex = ((currentIndex % symbols.length) + symbols.length) % symbols.length;
+  return symbols[currentIndex];
+}
+
+function visibleSymbols(source = settings) {
+  const hidden = new Set(source.hiddenSymbols || []);
+  return source.symbols.filter((symbol) => !hidden.has(symbol));
 }
 
 function writeFrameFile(filePath, buffer) {
@@ -512,7 +520,8 @@ function metricText(kind, quote) {
 }
 
 function triggeredAlerts() {
-  return alerts.filter((alert) => alert.status === "triggered" && settings.symbols.includes(alert.symbol));
+  const visible = new Set(visibleSymbols());
+  return alerts.filter((alert) => alert.status === "triggered" && visible.has(alert.symbol));
 }
 
 function alertMetric(alert, quote) {
@@ -527,10 +536,11 @@ function currentDisplayItem() {
 }
 
 function displayItems() {
+  const symbols = visibleSymbols();
   const active = triggeredAlerts();
   if (active.length) {
     return active.map((alert) => {
-      const symbolIndex = Math.max(0, settings.symbols.indexOf(alert.symbol));
+      const symbolIndex = Math.max(0, symbols.indexOf(alert.symbol));
       const quote = quotes.get(alert.symbol) || null;
       return {
         symbol: alert.symbol,
@@ -544,7 +554,7 @@ function displayItems() {
     });
   }
   const groups = metricGroups(settings.metricSequence, settings.displayMode);
-  return settings.symbols.flatMap((symbol, symbolIndex) => {
+  return symbols.flatMap((symbol, symbolIndex) => {
     const failure = quoteErrors.get(symbol) || null;
     const quote = quotes.get(symbol) || null;
     if (failure) {
@@ -744,7 +754,7 @@ function updateTrayMetadata() {
 
 function rebuildTrayMenu() {
   if (!tray) return;
-  const quoteItems = settings.symbols.map((symbol) => {
+  const quoteItems = visibleSymbols().map((symbol) => {
     const quote = quotes.get(symbol);
     const failure = quoteErrors.get(symbol);
     const label = failure
@@ -902,7 +912,7 @@ function scheduleAlpacaStreamPublish() {
 }
 
 function scheduleAlpacaReconnect() {
-  if (settings.dataProvider !== "alpaca" || alpacaReconnectTimer || quitting) return;
+  if (settings.dataProvider !== "alpaca" || !visibleSymbols().length || alpacaReconnectTimer || quitting) return;
   alpacaReconnectTimer = setTimeout(() => {
     alpacaReconnectTimer = null;
     startAlpacaStream();
@@ -912,7 +922,7 @@ function scheduleAlpacaReconnect() {
 function startAlpacaStream() {
   if (settings.dataProvider !== "alpaca" || alpacaSocket) return;
   const credentials = loadProviderCredentials("alpaca");
-  const symbols = settings.symbols.filter((symbol) => quotes.has(symbol));
+  const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
   if (!credentials || !symbols.length || typeof WebSocket !== "function") return;
 
   alpacaStreamState = "connecting";
@@ -939,7 +949,7 @@ function startAlpacaStream() {
         continue;
       }
       const symbol = String(event?.S || "").toUpperCase();
-      if (!symbol || !quotes.has(symbol)) continue;
+      if (!symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
       const updated = applyAlpacaStreamEvent(quotes.get(symbol), event);
       if (!updated) continue;
       quotes.set(symbol, updated);
@@ -988,7 +998,7 @@ function scheduleFinnhubStreamPublish() {
 }
 
 function scheduleFinnhubReconnect() {
-  if (settings.dataProvider !== "finnhub" || finnhubReconnectTimer || quitting) return;
+  if (settings.dataProvider !== "finnhub" || !visibleSymbols().length || finnhubReconnectTimer || quitting) return;
   finnhubReconnectTimer = setTimeout(() => {
     finnhubReconnectTimer = null;
     startFinnhubStream();
@@ -998,7 +1008,7 @@ function scheduleFinnhubReconnect() {
 function startFinnhubStream() {
   if (settings.dataProvider !== "finnhub" || finnhubSocket) return;
   const credentials = loadProviderCredentials("finnhub");
-  const symbols = settings.symbols.filter((symbol) => quotes.has(symbol));
+  const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
   if (!credentials?.apiKey || !symbols.length || typeof WebSocket !== "function") return;
 
   finnhubStreamState = "connecting";
@@ -1024,7 +1034,7 @@ function startFinnhubStream() {
     if (event?.type !== "trade" || !Array.isArray(event.data)) return;
     for (const trade of event.data) {
       const symbol = String(trade?.s || "").toUpperCase();
-      if (!symbol || !quotes.has(symbol)) continue;
+      if (!symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
       const updated = applyFinnhubTrade(quotes.get(symbol), trade);
       if (!updated) continue;
       quotes.set(symbol, updated);
@@ -1144,9 +1154,11 @@ function scheduleProviderMarketStatusRefresh() {
 
 async function refreshProviderMarketStates() {
   try {
-    const statusForSymbol = await providerMarketStatusResolver([...quotes.keys()]);
+    const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
+    const statusForSymbol = await providerMarketStatusResolver(symbols);
     let changed = false;
-    for (const [symbol, quote] of quotes) {
+    for (const symbol of symbols) {
+      const quote = quotes.get(symbol);
       const status = statusForSymbol(symbol);
       const marketState = status?.marketState || null;
       const session = status?.session || null;
@@ -1197,7 +1209,7 @@ async function refreshQuotes(options = {}) {
   if (refreshing) return snapshot();
   const force = options.force === true;
   const now = Date.now();
-  const dueSymbols = settings.symbols.filter((symbol) => {
+  const dueSymbols = visibleSymbols().filter((symbol) => {
     const failure = quoteErrors.get(symbol);
     if (failure?.permanent && !force) return false;
     const dueAt = nextQuoteRefreshAt.get(symbol) || 0;
@@ -1213,7 +1225,10 @@ async function refreshQuotes(options = {}) {
     let successful = 0;
     let priceChanged = false;
     const alertEvents = [];
+    const currentlyVisible = new Set(visibleSymbols());
     for (const result of results) {
+      const resultSymbol = result.ok ? result.quote.symbol : result.symbol;
+      if (!currentlyVisible.has(resultSymbol)) continue;
       if (result.ok) {
         const previous = quotes.get(result.quote.symbol);
         if (previous && previous.price !== result.quote.price) priceChanged = true;
@@ -1255,7 +1270,9 @@ async function refreshQuotes(options = {}) {
     applyAlertEvents(alertEvents);
     startProviderStream();
   } catch (error) {
+    const currentlyVisible = new Set(visibleSymbols());
     for (const symbol of dueSymbols) {
+      if (!currentlyVisible.has(symbol)) continue;
       const failureCount = (quoteFailureCounts.get(symbol) || 0) + 1;
       quoteFailureCounts.set(symbol, failureCount);
       const retryAt = Date.now() + retryDelayMs({
@@ -1459,7 +1476,7 @@ function registerIpc() {
     if (settings.dataProvider === "alpaca") {
       quotes.clear();
       nextQuoteRefreshAt.clear();
-      for (const symbol of settings.symbols) {
+      for (const symbol of visibleSymbols()) {
         quoteErrors.set(symbol, { message: "Alpaca credentials are not configured.", status: null, retryAt: null, failureCount: 0 });
       }
       updateTray();
@@ -1492,7 +1509,7 @@ function registerIpc() {
       quotes.clear();
       nextQuoteRefreshAt.clear();
       quoteFailureCounts.clear();
-      for (const symbol of settings.symbols) {
+      for (const symbol of visibleSymbols()) {
         quoteErrors.set(symbol, { message: "Finnhub API key is not configured.", status: null, retryAt: null, failureCount: 0 });
       }
       updateTray();
@@ -1561,6 +1578,34 @@ function registerIpc() {
     return data;
   });
   ipcMain.handle("alerts:acknowledge", (_event, id) => acknowledgeAlert(id));
+  ipcMain.handle("symbols:set-visibility", async (_event, rawSymbol, visible) => {
+    const symbol = String(rawSymbol || "").trim().toUpperCase();
+    if (!settings.symbols.includes(symbol)) throw new Error("Save this instrument before changing its visibility.");
+    const hidden = new Set(settings.hiddenSymbols || []);
+    const wasVisible = !hidden.has(symbol);
+    const shouldBeVisible = visible === true;
+    if (wasVisible === shouldBeVisible) return snapshot();
+    if (shouldBeVisible) hidden.delete(symbol);
+    else hidden.add(symbol);
+
+    settings = normalizeSettings({ ...settings, hiddenSymbols: [...hidden] });
+    stopProviderStreams();
+    currentIndex = 0;
+    nextQuoteRefreshAt.delete(symbol);
+    quoteFailureCounts.delete(symbol);
+    if (!shouldBeVisible) {
+      quoteErrors.delete(symbol);
+      alerts.filter((alert) => alert.symbol === symbol).forEach((alert) => closeAlertNotification(alert.id));
+    }
+    persistSettings();
+    startTimers();
+    updateTray();
+    if (shouldBeVisible) await refreshQuotes();
+    startProviderStream();
+    const data = snapshot();
+    send("quotes:updated", data);
+    return data;
+  });
   ipcMain.handle("window:hide", () => {
     hideToTray(mainWindow);
   });
@@ -1568,11 +1613,13 @@ function registerIpc() {
     const previous = settings;
     const next = normalizeSettings({ ...input, useAppBar: requiresAppBar() ? true : input?.useAppBar });
     const symbolsChanged = previous.symbols.join("\0") !== next.symbols.join("\0");
+    const visibilityChanged = previous.hiddenSymbols.join("\0") !== next.hiddenSymbols.join("\0");
     const providerChanged = previous.dataProvider !== next.dataProvider;
     const refreshRequired = previous.showExtendedHours !== next.showExtendedHours
       || symbolsChanged
       || providerChanged;
     const resetRequired = symbolsChanged
+      || visibilityChanged
       || providerChanged
       || previous.displayMode !== next.displayMode
       || previous.metricSequence !== next.metricSequence;
@@ -1580,7 +1627,7 @@ function registerIpc() {
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
     settings = next;
-    if (providerChanged || (symbolsChanged && ["alpaca", "finnhub"].includes(settings.dataProvider))) stopProviderStreams();
+    if (providerChanged || ((symbolsChanged || visibilityChanged) && ["alpaca", "finnhub"].includes(settings.dataProvider))) stopProviderStreams();
     if (providerChanged) {
       clearProviderMarketStatus();
       quotes.clear();
@@ -1595,15 +1642,23 @@ function registerIpc() {
       alerts = alerts.filter((alert) => settings.symbols.includes(alert.symbol));
       if (removedAlerts.length) persistAlerts();
     }
+    const visible = new Set(visibleSymbols());
     for (const symbol of [...nextQuoteRefreshAt.keys()]) {
-      if (!settings.symbols.includes(symbol)) nextQuoteRefreshAt.delete(symbol);
+      if (!visible.has(symbol)) nextQuoteRefreshAt.delete(symbol);
     }
     for (const symbol of [...quoteFailureCounts.keys()]) {
-      if (!settings.symbols.includes(symbol)) quoteFailureCounts.delete(symbol);
+      if (!visible.has(symbol)) quoteFailureCounts.delete(symbol);
+    }
+    for (const symbol of [...quoteErrors.keys()]) {
+      if (!visible.has(symbol)) quoteErrors.delete(symbol);
+    }
+    if (visibilityChanged) {
+      alerts.filter((alert) => !visible.has(alert.symbol)).forEach((alert) => closeAlertNotification(alert.id));
     }
     if (refreshIntervalChanged) {
       const now = Date.now();
       for (const [symbol, quote] of quotes) {
+        if (!visible.has(symbol)) continue;
         nextQuoteRefreshAt.set(symbol, nextProviderRefreshAt(quote, {
           now,
           refreshMinutes: settings.refreshMinutes,
@@ -1611,7 +1666,7 @@ function registerIpc() {
         }));
       }
     }
-    currentIndex = Math.min(currentIndex, settings.symbols.length - 1);
+    currentIndex = Math.min(currentIndex, visible.size - 1);
     persistSettings();
     applyLoginSetting();
     syncAppBarMode();
@@ -1628,6 +1683,8 @@ function registerIpc() {
     }
     updateTray();
     if (refreshRequired) await refreshQuotes({ force: true });
+    else if (visibilityChanged) await refreshQuotes();
+    if (visibilityChanged) startProviderStream();
     return snapshot();
   });
 }

@@ -13,9 +13,10 @@ test("caches provider status per exchange and schedules its own refresh", () => 
   assert.match(main, /fetchFinnhubMarketStatus/);
 });
 
-test("does not spend status calls on instruments whose quote provider rejected them", () => {
+test("does not spend status calls on rejected or hidden instruments", () => {
   assert.match(main, /const quotedSymbols = results\.filter\(\(result\) => result\.ok\)/);
-  assert.match(main, /providerMarketStatusResolver\(\[\.\.\.quotes\.keys\(\)\]\)/);
+  assert.match(main, /const symbols = visibleSymbols\(\)\.filter\(\(symbol\) => quotes\.has\(symbol\)\)/);
+  assert.match(main, /providerMarketStatusResolver\(symbols\)/);
 });
 
 test("applies only provider-reported state and never checks the PC clock hour", () => {

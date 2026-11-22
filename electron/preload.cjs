@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("winTicker", {
   openExternal: (url) => ipcRenderer.invoke("app:open-external", url),
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
+  setSymbolVisibility: (symbol, visible) => ipcRenderer.invoke("symbols:set-visibility", symbol, visible),
   saveAlpacaCredentials: (credentials) => ipcRenderer.invoke("credentials:save-alpaca", credentials),
   clearAlpacaCredentials: () => ipcRenderer.invoke("credentials:clear-alpaca"),
   saveFinnhubApiKey: (apiKey) => ipcRenderer.invoke("credentials:save-finnhub", { apiKey }),

@@ -7,6 +7,15 @@ test("normalizes symbols and removes duplicates", () => {
   assert.deepEqual(settings.symbols, ["AAPL", "MSFT"]);
 });
 
+test("keeps hidden instruments as a normalized subset of the watchlist", () => {
+  const settings = normalizeSettings({
+    symbols: ["AAPL", "MSFT", "NVDA"],
+    hiddenSymbols: [" msft ", "REMOVED", "MSFT", "nvda"],
+  });
+  assert.deepEqual(settings.hiddenSymbols, ["MSFT", "NVDA"]);
+  assert.deepEqual(normalizeSettings({ symbols: ["AAPL"] }).hiddenSymbols, []);
+});
+
 test("falls back to defaults when no valid symbols remain", () => {
   const settings = normalizeSettings({ symbols: ["", "bad symbol"] });
   assert.deepEqual(settings.symbols, DEFAULT_SETTINGS.symbols);
