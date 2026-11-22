@@ -85,6 +85,7 @@ let alpacaSocket = null;
 let alpacaReconnectTimer = null;
 let alpacaPublishTimer = null;
 let alpacaStreamState = "disconnected";
+let cachedAlpacaCredentials = null;
 let pendingFrame = null;
 let frameWorkerRunning = false;
 let tapeRenderSignature = null;
@@ -123,29 +124,34 @@ function credentialsPath() {
   return path.join(app.getPath("userData"), "credentials.json");
 }
 
-function encryptCredential(value) {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
-  return safeStorage.encryptString(String(value)).toString("base64");
+async function encryptCredential(value) {
+  if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
+  return (await safeStorage.encryptStringAsync(String(value))).toString("base64");
 }
 
-function decryptCredential(value) {
-  if (!value || !safeStorage.isEncryptionAvailable()) return null;
+async function decryptCredential(value) {
+  if (!value || !await safeStorage.isAsyncEncryptionAvailable()) return null;
   try {
-    return safeStorage.decryptString(Buffer.from(String(value), "base64"));
+    return (await safeStorage.decryptStringAsync(Buffer.from(String(value), "base64"))).result;
   } catch {
     return null;
   }
 }
 
 function loadProviderCredentials(provider = settings.dataProvider) {
-  if (provider !== "alpaca") return null;
+  return provider === "alpaca" ? cachedAlpacaCredentials : null;
+}
+
+async function restoreProviderCredentials() {
   try {
     const stored = JSON.parse(fs.readFileSync(credentialsPath(), "utf8"));
-    const keyId = decryptCredential(stored?.alpaca?.keyId);
-    const secretKey = decryptCredential(stored?.alpaca?.secretKey);
-    return keyId && secretKey ? { keyId, secretKey } : null;
+    const [keyId, secretKey] = await Promise.all([
+      decryptCredential(stored?.alpaca?.keyId),
+      decryptCredential(stored?.alpaca?.secretKey),
+    ]);
+    cachedAlpacaCredentials = keyId && secretKey ? { keyId, secretKey } : null;
   } catch {
-    return null;
+    cachedAlpacaCredentials = null;
   }
 }
 
@@ -160,19 +166,25 @@ function providerCredentialSummary() {
   };
 }
 
-function persistAlpacaCredentials(credentials) {
+async function persistAlpacaCredentials(credentials) {
+  const [keyId, secretKey] = await Promise.all([
+    encryptCredential(credentials.keyId),
+    encryptCredential(credentials.secretKey),
+  ]);
   const payload = {
     version: 1,
     alpaca: {
-      keyId: encryptCredential(credentials.keyId),
-      secretKey: encryptCredential(credentials.secretKey),
+      keyId,
+      secretKey,
     },
   };
   fs.mkdirSync(path.dirname(credentialsPath()), { recursive: true });
   writeFrameFile(credentialsPath(), Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, "utf8"));
+  cachedAlpacaCredentials = { ...credentials };
 }
 
 function clearAlpacaCredentials() {
+  cachedAlpacaCredentials = null;
   try {
     fs.unlinkSync(credentialsPath());
   } catch (error) {
@@ -1082,7 +1094,7 @@ function registerIpc() {
       throw new Error("Enter the complete Alpaca API Key ID and Secret Key.");
     }
     await verifyAlpacaCredentials(credentials);
-    persistAlpacaCredentials(credentials);
+    await persistAlpacaCredentials(credentials);
     if (settings.dataProvider === "alpaca") {
       stopAlpacaStream();
       quotes.clear();
@@ -1247,9 +1259,10 @@ app.on("window-all-closed", () => {
   // WinTicker keeps running in the Windows taskbar and notification area.
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   loadSettings();
   ensureInstrumentMetadata();
+  await restoreProviderCredentials();
   loadAlerts();
   registerIpc();
   ensureNotificationShortcut();
