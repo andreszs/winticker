@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld("winTicker", {
   openExternal: (url) => ipcRenderer.invoke("app:open-external", url),
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
+  saveAlpacaCredentials: (credentials) => ipcRenderer.invoke("credentials:save-alpaca", credentials),
+  clearAlpacaCredentials: () => ipcRenderer.invoke("credentials:clear-alpaca"),
   refreshQuotes: () => ipcRenderer.invoke("quotes:refresh"),
   searchInstruments: (query) => ipcRenderer.invoke("instruments:search", query),
   saveAlert: (alert) => ipcRenderer.invoke("alerts:save", alert),

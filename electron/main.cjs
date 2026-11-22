@@ -10,10 +10,17 @@ const {
   nativeImage,
   nativeTheme,
   Notification,
+  safeStorage,
   shell,
   Tray,
 } = require("electron");
 const { fetchQuotes } = require("../lib/quote-service.cjs");
+const {
+  ALPACA_STREAM_ENDPOINT,
+  applyAlpacaStreamEvent,
+  fetchAlpacaSnapshots,
+  verifyAlpacaCredentials,
+} = require("../lib/alpaca-service.cjs");
 const { searchYahooInstruments } = require("../lib/instrument-search.cjs");
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
@@ -69,6 +76,10 @@ const automaticRefreshJitterMs = randomInt(0, 60_000);
 let refreshing = false;
 let quitting = false;
 let lastUpdated = null;
+let alpacaSocket = null;
+let alpacaReconnectTimer = null;
+let alpacaPublishTimer = null;
+let alpacaStreamState = "disconnected";
 let pendingFrame = null;
 let frameWorkerRunning = false;
 let tapeRenderSignature = null;
@@ -101,6 +112,67 @@ function legacySettingsPath() {
 
 function alertsPath() {
   return path.join(app.getPath("userData"), "alerts.json");
+}
+
+function credentialsPath() {
+  return path.join(app.getPath("userData"), "credentials.json");
+}
+
+function encryptCredential(value) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows credential encryption is not available.");
+  return safeStorage.encryptString(String(value)).toString("base64");
+}
+
+function decryptCredential(value) {
+  if (!value || !safeStorage.isEncryptionAvailable()) return null;
+  try {
+    return safeStorage.decryptString(Buffer.from(String(value), "base64"));
+  } catch {
+    return null;
+  }
+}
+
+function loadProviderCredentials(provider = settings.dataProvider) {
+  if (provider !== "alpaca") return null;
+  try {
+    const stored = JSON.parse(fs.readFileSync(credentialsPath(), "utf8"));
+    const keyId = decryptCredential(stored?.alpaca?.keyId);
+    const secretKey = decryptCredential(stored?.alpaca?.secretKey);
+    return keyId && secretKey ? { keyId, secretKey } : null;
+  } catch {
+    return null;
+  }
+}
+
+function providerCredentialSummary() {
+  const alpaca = loadProviderCredentials("alpaca");
+  return {
+    alpaca: {
+      configured: Boolean(alpaca),
+      keyHint: alpaca ? `${alpaca.keyId.slice(0, 4)}…${alpaca.keyId.slice(-4)}` : null,
+      streamState: alpacaStreamState,
+    },
+  };
+}
+
+function persistAlpacaCredentials(credentials) {
+  const payload = {
+    version: 1,
+    alpaca: {
+      keyId: encryptCredential(credentials.keyId),
+      secretKey: encryptCredential(credentials.secretKey),
+    },
+  };
+  fs.mkdirSync(path.dirname(credentialsPath()), { recursive: true });
+  writeFrameFile(credentialsPath(), Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, "utf8"));
+}
+
+function clearAlpacaCredentials() {
+  try {
+    fs.unlinkSync(credentialsPath());
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
 }
 
 function loadSettings() {
@@ -528,6 +600,7 @@ function send(channel, payload) {
 function snapshot() {
   return {
     settings,
+    providerCredentials: providerCredentialSummary(),
     quotes: settings.symbols.map((symbol) => {
       const quote = quotes.get(symbol) || { symbol };
       const failure = quoteErrors.get(symbol) || null;
@@ -624,6 +697,106 @@ function commandLineAlertId(commandLine) {
   return ALERT_ID_PATTERN.test(id) ? id : null;
 }
 
+function stopAlpacaStream() {
+  if (alpacaReconnectTimer) clearTimeout(alpacaReconnectTimer);
+  if (alpacaPublishTimer) clearTimeout(alpacaPublishTimer);
+  alpacaReconnectTimer = null;
+  alpacaPublishTimer = null;
+  const socket = alpacaSocket;
+  alpacaSocket = null;
+  alpacaStreamState = "disconnected";
+  try { socket?.close(); } catch { /* Already closed. */ }
+}
+
+function publishAlpacaStreamUpdate() {
+  alpacaPublishTimer = null;
+  lastUpdated = new Date().toISOString();
+  animation.pulseUntil = Date.now() + 900;
+  updateTray();
+  const data = snapshot();
+  send("quotes:updated", data);
+  send("status:updated", { refreshing: false, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
+}
+
+function scheduleAlpacaStreamPublish() {
+  if (!alpacaPublishTimer) alpacaPublishTimer = setTimeout(publishAlpacaStreamUpdate, 500);
+}
+
+function scheduleAlpacaReconnect() {
+  if (settings.dataProvider !== "alpaca" || alpacaReconnectTimer || quitting) return;
+  alpacaReconnectTimer = setTimeout(() => {
+    alpacaReconnectTimer = null;
+    startAlpacaStream();
+  }, 5_000);
+}
+
+function startAlpacaStream() {
+  if (settings.dataProvider !== "alpaca" || alpacaSocket) return;
+  const credentials = loadProviderCredentials("alpaca");
+  const symbols = settings.symbols.filter((symbol) => quotes.has(symbol));
+  if (!credentials || !symbols.length || typeof WebSocket !== "function") return;
+
+  alpacaStreamState = "connecting";
+  const socket = new WebSocket(ALPACA_STREAM_ENDPOINT);
+  alpacaSocket = socket;
+  socket.addEventListener("open", () => {
+    if (socket !== alpacaSocket) return;
+    socket.send(JSON.stringify({ action: "auth", key: credentials.keyId, secret: credentials.secretKey }));
+  });
+  socket.addEventListener("message", (message) => {
+    if (socket !== alpacaSocket) return;
+    let events;
+    try { events = JSON.parse(String(message.data || "[]")); } catch { return; }
+    for (const event of Array.isArray(events) ? events : [events]) {
+      if (event?.T === "error") {
+        alpacaStreamState = "error";
+        send("quotes:updated", snapshot());
+        continue;
+      }
+      if (event?.T === "success" && event?.msg === "authenticated") {
+        alpacaStreamState = "live";
+        socket.send(JSON.stringify({ action: "subscribe", trades: symbols, bars: symbols }));
+        send("quotes:updated", snapshot());
+        continue;
+      }
+      const symbol = String(event?.S || "").toUpperCase();
+      if (!symbol || !quotes.has(symbol)) continue;
+      const updated = applyAlpacaStreamEvent(quotes.get(symbol), event);
+      if (!updated) continue;
+      quotes.set(symbol, updated);
+      quoteErrors.delete(symbol);
+      const evaluated = evaluateAlerts(alerts, updated, new Date());
+      alerts = evaluated.alerts;
+      applyAlertEvents(evaluated.events);
+      scheduleAlpacaStreamPublish();
+    }
+  });
+  socket.addEventListener("error", () => {
+    if (socket === alpacaSocket) alpacaStreamState = "error";
+  });
+  socket.addEventListener("close", () => {
+    if (socket !== alpacaSocket) return;
+    alpacaSocket = null;
+    alpacaStreamState = "disconnected";
+    send("quotes:updated", snapshot());
+    scheduleAlpacaReconnect();
+  });
+}
+
+async function fetchProviderQuotes(symbols, options = {}) {
+  if (settings.dataProvider === "alpaca") {
+    return fetchAlpacaSnapshots(symbols, loadProviderCredentials("alpaca"), options);
+  }
+  return fetchQuotes(symbols, options);
+}
+
+function nextProviderRefreshAt(quote, options = {}) {
+  if (settings.dataProvider === "alpaca") {
+    return Number(options.now ?? Date.now()) + Math.max(1, Number(options.refreshMinutes || settings.refreshMinutes)) * 60_000;
+  }
+  return nextMarketRefreshAt(quote, options);
+}
+
 async function refreshQuotes(options = {}) {
   if (refreshing) return snapshot();
   const force = options.force === true;
@@ -638,7 +811,7 @@ async function refreshQuotes(options = {}) {
   rebuildTrayMenu();
   send("status:updated", { refreshing: true, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt });
   try {
-    const results = await fetchQuotes(dueSymbols, { showExtendedHours: settings.showExtendedHours });
+    const results = await fetchProviderQuotes(dueSymbols, { showExtendedHours: settings.showExtendedHours });
     let successful = 0;
     let priceChanged = false;
     const alertEvents = [];
@@ -649,7 +822,7 @@ async function refreshQuotes(options = {}) {
         quotes.set(result.quote.symbol, result.quote);
         quoteErrors.delete(result.quote.symbol);
         quoteFailureCounts.delete(result.quote.symbol);
-        nextQuoteRefreshAt.set(result.quote.symbol, nextMarketRefreshAt(result.quote, {
+        nextQuoteRefreshAt.set(result.quote.symbol, nextProviderRefreshAt(result.quote, {
           now,
           refreshMinutes: settings.refreshMinutes,
           showExtendedHours: settings.showExtendedHours,
@@ -678,6 +851,7 @@ async function refreshQuotes(options = {}) {
     if (successful) lastUpdated = new Date().toISOString();
     if (priceChanged) animation.pulseUntil = Date.now() + 900;
     applyAlertEvents(alertEvents);
+    if (settings.dataProvider === "alpaca") startAlpacaStream();
   } catch (error) {
     for (const symbol of dueSymbols) {
       const failureCount = (quoteFailureCounts.get(symbol) || 0) + 1;
@@ -851,6 +1025,41 @@ function registerIpc() {
   ipcMain.handle("app:bootstrap", () => snapshot());
   ipcMain.handle("quotes:refresh", () => refreshQuotes({ force: true }));
   ipcMain.handle("instruments:search", (_event, query) => searchYahooInstruments(query));
+  ipcMain.handle("credentials:save-alpaca", async (_event, input = {}) => {
+    const credentials = {
+      keyId: String(input.keyId || "").trim(),
+      secretKey: String(input.secretKey || "").trim(),
+    };
+    if (credentials.keyId.length < 8 || credentials.secretKey.length < 16) {
+      throw new Error("Enter the complete Alpaca API Key ID and Secret Key.");
+    }
+    await verifyAlpacaCredentials(credentials);
+    persistAlpacaCredentials(credentials);
+    if (settings.dataProvider === "alpaca") {
+      stopAlpacaStream();
+      quotes.clear();
+      quoteErrors.clear();
+      nextQuoteRefreshAt.clear();
+      quoteFailureCounts.clear();
+      await refreshQuotes({ force: true });
+    }
+    return snapshot();
+  });
+  ipcMain.handle("credentials:clear-alpaca", () => {
+    stopAlpacaStream();
+    clearAlpacaCredentials();
+    if (settings.dataProvider === "alpaca") {
+      quotes.clear();
+      nextQuoteRefreshAt.clear();
+      for (const symbol of settings.symbols) {
+        quoteErrors.set(symbol, { message: "Alpaca credentials are not configured.", status: null, retryAt: null, failureCount: 0 });
+      }
+      updateTray();
+    }
+    const data = snapshot();
+    send("quotes:updated", data);
+    return data;
+  });
   ipcMain.handle("alerts:save", (_event, input = {}) => {
     const symbol = String(input.symbol || "").trim().toUpperCase();
     if (!settings.symbols.includes(symbol)) throw new Error("Save this instrument in the watchlist before creating an alert.");
@@ -918,15 +1127,26 @@ function registerIpc() {
     const previous = settings;
     const next = normalizeSettings(input);
     const symbolsChanged = previous.symbols.join("\0") !== next.symbols.join("\0");
+    const providerChanged = previous.dataProvider !== next.dataProvider;
     const refreshRequired = previous.showExtendedHours !== next.showExtendedHours
-      || symbolsChanged;
+      || symbolsChanged
+      || providerChanged;
     const resetRequired = symbolsChanged
+      || providerChanged
       || previous.displayMode !== next.displayMode
       || previous.metricSequence !== next.metricSequence;
     const transitionChanged = previous.transition !== next.transition;
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
     settings = next;
+    if (providerChanged || (symbolsChanged && settings.dataProvider === "alpaca")) stopAlpacaStream();
+    if (providerChanged) {
+      quotes.clear();
+      quoteErrors.clear();
+      nextQuoteRefreshAt.clear();
+      quoteFailureCounts.clear();
+      lastUpdated = null;
+    }
     if (symbolsChanged) {
       const removedAlerts = alerts.filter((alert) => !settings.symbols.includes(alert.symbol));
       removedAlerts.forEach((alert) => closeAlertNotification(alert.id));
@@ -942,7 +1162,7 @@ function registerIpc() {
     if (refreshIntervalChanged) {
       const now = Date.now();
       for (const [symbol, quote] of quotes) {
-        nextQuoteRefreshAt.set(symbol, nextMarketRefreshAt(quote, {
+        nextQuoteRefreshAt.set(symbol, nextProviderRefreshAt(quote, {
           now,
           refreshMinutes: settings.refreshMinutes,
           showExtendedHours: settings.showExtendedHours,
@@ -974,7 +1194,7 @@ app.on("second-instance", (_event, commandLine) => {
   if (alertId) acknowledgeAlert(alertId);
   else if (!shouldStartHidden(commandLine)) showWindow();
 });
-app.on("before-quit", () => { quitting = true; });
+app.on("before-quit", () => { quitting = true; stopAlpacaStream(); });
 app.on("window-all-closed", () => {
   // WinTicker keeps running in the Windows taskbar and notification area.
 });

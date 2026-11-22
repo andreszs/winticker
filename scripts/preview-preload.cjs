@@ -3,6 +3,7 @@ const { contextBridge } = require("electron");
 const sample = {
   settings: {
     symbols: ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL"],
+    dataProvider: "alpaca",
     rotationSeconds: 5,
     refreshMinutes: 5,
     launchAtLogin: false,
@@ -27,6 +28,7 @@ const sample = {
     { symbol: "GOOGL", price: 277.95, changePercent: 1.94, currency: "USD" },
   ],
   alerts: [],
+  providerCredentials: { alpaca: { configured: false, keyHint: null, streamState: "disconnected" } },
   refreshing: false,
   lastUpdated: new Date().toISOString(),
 };
@@ -51,6 +53,8 @@ contextBridge.exposeInMainWorld("winTicker", {
     sample.settings = { ...sample.settings, ...settings };
     return sample;
   },
+  saveAlpacaCredentials: async () => sample,
+  clearAlpacaCredentials: async () => sample,
   refreshQuotes: async () => sample,
   searchInstruments: async (query = "") => {
     const term = String(query).trim().toLowerCase();

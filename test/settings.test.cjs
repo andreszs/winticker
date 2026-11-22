@@ -24,6 +24,11 @@ test("rejects unsupported intervals and themes", () => {
   assert.equal(settings.theme, DEFAULT_SETTINGS.theme);
 });
 
+test("accepts Alpaca as a data provider and rejects unknown providers", () => {
+  assert.equal(normalizeSettings({ dataProvider: "alpaca" }).dataProvider, "alpaca");
+  assert.equal(normalizeSettings({ dataProvider: "unknown" }).dataProvider, "yahoo");
+});
+
 test("allows only practical one-to-ten-minute refresh intervals", () => {
   assert.deepEqual([1, 2, 3, 5, 10].map((refreshMinutes) => normalizeSettings({ refreshMinutes }).refreshMinutes), [1, 2, 3, 5, 10]);
   assert.equal(normalizeSettings({ refreshMinutes: 15 }).refreshMinutes, DEFAULT_SETTINGS.refreshMinutes);

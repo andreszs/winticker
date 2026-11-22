@@ -154,8 +154,34 @@
 
         <div class="settings-list">
           <div class="settings-section">MARKET DATA</div>
+          <div class="setting-row">
+            <div class="setting-copy"><strong>Data provider</strong><span>Alpaca Free streams US stocks and ETFs from IEX.</span></div>
+            <select id="dataProvider" aria-label="Market data provider">
+              <option value="yahoo">Yahoo Finance · no key</option>
+              <option value="alpaca">Alpaca · free IEX</option>
+            </select>
+          </div>
+          <div class="provider-credentials" id="alpacaCredentials" hidden>
+            <div class="provider-heading">
+              <div><strong>Alpaca credentials</strong><span id="alpacaCredentialStatus">Not configured</span></div>
+              <span class="provider-badge" id="alpacaStreamStatus">REST fallback</span>
+            </div>
+            <label>
+              <span>API Key ID</span>
+              <input id="alpacaKeyId" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Alpaca API Key ID">
+            </label>
+            <label>
+              <span>Secret Key</span>
+              <input id="alpacaSecretKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste the secret shown only once">
+            </label>
+            <p>Stored locally with Windows encryption. WinTicker uses the fixed market-data endpoint and never exposes the secret to the renderer after saving.</p>
+            <div class="provider-actions">
+              <button class="button secondary" id="alpacaClearButton" type="button">Remove key</button>
+              <button class="button primary" id="alpacaConnectButton" type="button">Verify and save</button>
+            </div>
+          </div>
           <div class="setting-row refresh-setting-row">
-            <div class="setting-copy"><strong>Refresh quotes</strong><span>Choose how often WinTicker requests fresh market data.</span></div>
+            <div class="setting-copy"><strong id="refreshSettingTitle">Refresh quotes</strong><span id="refreshSettingDescription">Choose how often WinTicker requests fresh market data.</span></div>
             <select id="refreshMinutes" aria-label="Quote refresh interval">
               <option value="1">Every minute</option>
               <option value="2">Every 2 minutes</option>

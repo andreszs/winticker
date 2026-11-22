@@ -1,5 +1,5 @@
 const state = {
-  settings: null, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
+  settings: null, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
   refreshing: false, dirty: false, settingsSaving: false, appVersion: null, updateStatus: null,
   alertEditor: { symbol: null, editingId: null, returnFocus: null },
   picker: { items: [], selected: new Map(), filter: "all", query: "", loading: false, replaceRow: null, returnFocus: null, requestId: 0 },
@@ -20,7 +20,9 @@ const elements = {
   themeToggleButton: document.querySelector("#themeToggleButton"), refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
   saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
-  refreshMinutes: document.querySelector("#refreshMinutes"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  dataProvider: document.querySelector("#dataProvider"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  alpacaCredentials: document.querySelector("#alpacaCredentials"), alpacaCredentialStatus: document.querySelector("#alpacaCredentialStatus"), alpacaStreamStatus: document.querySelector("#alpacaStreamStatus"),
+  alpacaKeyId: document.querySelector("#alpacaKeyId"), alpacaSecretKey: document.querySelector("#alpacaSecretKey"), alpacaConnectButton: document.querySelector("#alpacaConnectButton"), alpacaClearButton: document.querySelector("#alpacaClearButton"),
   theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"),
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
@@ -123,6 +125,7 @@ function setDirty(dirty = true) {
 function setSettingsBusy(busy) {
   state.settingsSaving = busy;
   settingsControls.forEach((control) => { control.disabled = busy; });
+  [elements.alpacaKeyId, elements.alpacaSecretKey, elements.alpacaConnectButton, elements.alpacaClearButton].forEach((control) => { control.disabled = busy; });
   elements.settingsCloseButton.disabled = busy;
   elements.themeToggleButton.disabled = busy || !state.settings;
   if (!busy) updateSettingsAvailability();
@@ -131,13 +134,19 @@ function setSettingsBusy(busy) {
 function updateSettingsAvailability() {
   const tape = elements.displayMode.value === "tape";
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
+  elements.alpacaCredentials.hidden = elements.dataProvider.value !== "alpaca";
+  const alpaca = elements.dataProvider.value === "alpaca";
+  elements.refreshSettingTitle.textContent = alpaca ? "REST safety refresh" : "Refresh quotes";
+  elements.refreshSettingDescription.textContent = alpaca
+    ? "Streaming stays live; this interval reloads a complete IEX snapshot as a safety check."
+    : "Choose how often WinTicker requests fresh market data.";
 }
 
 function updateRefreshWarnings() {
   if (!state.settings) return;
   const symbolCount = currentSymbols().length || state.settings.symbols.length;
   const minutes = Math.max(1, Number(elements.refreshMinutes.value) || state.settings.refreshMinutes);
-  const shouldWarn = minutes === 1 && symbolCount >= 6;
+  const shouldWarn = elements.dataProvider.value === "yahoo" && minutes === 1 && symbolCount >= 6;
   elements.mainRefreshWarning.hidden = !shouldWarn;
   elements.settingsRefreshWarning.hidden = !shouldWarn;
 }
@@ -458,24 +467,55 @@ function confirmPickerSelection() {
 }
 
 function renderSettings() {
-  elements.refreshMinutes.value = String(state.settings.refreshMinutes); elements.theme.value = state.settings.theme;
+  elements.dataProvider.value = state.settings.dataProvider || "yahoo"; elements.refreshMinutes.value = String(state.settings.refreshMinutes); elements.theme.value = state.settings.theme;
   for (const [control, enabled] of [[elements.launchAtLogin, state.settings.launchAtLogin], [elements.showTitle, state.settings.showTitle], [elements.showExtendedHours, state.settings.showExtendedHours], [elements.pauseOnHover, state.settings.pauseOnHover], [elements.pulseOnUpdate, state.settings.pulseOnUpdate]]) {
     control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled));
   }
   elements.displayMode.value = state.settings.displayMode; elements.transition.value = state.settings.transition; elements.motionSpeed.value = state.settings.motionSpeed;
   elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection;
   elements.metricSequence.value = state.settings.metricSequence;
+  const alpaca = state.providerCredentials?.alpaca || {};
+  elements.alpacaCredentialStatus.textContent = alpaca.configured ? `Encrypted key ${alpaca.keyHint}` : "Not configured";
+  elements.alpacaStreamStatus.textContent = alpaca.streamState === "live" ? "Live stream" : alpaca.streamState === "connecting" ? "Connecting…" : "REST fallback";
+  elements.alpacaStreamStatus.classList.toggle("live", alpaca.streamState === "live");
+  elements.alpacaKeyId.value = ""; elements.alpacaSecretKey.value = "";
+  elements.alpacaClearButton.hidden = !alpaca.configured;
   updateSettingsAvailability(); applyTheme(state.settings.theme); renderThemeToggle(state.settings.theme);
   updateRefreshWarnings();
 }
 
 function settingsPayload(symbols) {
-  return { symbols, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
+  return { symbols, dataProvider: elements.dataProvider.value, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
     showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
     metricSequence: elements.metricSequence.value,
     pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on") };
+}
+
+async function saveAlpacaCredentials() {
+  if (state.settingsSaving) return;
+  const keyId = elements.alpacaKeyId.value.trim();
+  const secretKey = elements.alpacaSecretKey.value.trim();
+  if (!keyId || !secretKey) return showToast("Enter both Alpaca credentials.", "error");
+  setSettingsBusy(true); elements.alpacaConnectButton.textContent = "Verifying…";
+  try {
+    applySnapshot(await window.winTicker.saveAlpacaCredentials({ keyId, secretKey }), true);
+    showToast("Alpaca credentials verified and encrypted.");
+  } catch (error) {
+    showToast(error.message || String(error), "error");
+  } finally {
+    elements.alpacaKeyId.value = ""; elements.alpacaSecretKey.value = "";
+    elements.alpacaConnectButton.textContent = "Verify and save"; setSettingsBusy(false);
+  }
+}
+
+async function clearAlpacaCredentials() {
+  if (state.settingsSaving || !confirm("Remove the encrypted Alpaca credentials from this computer?")) return;
+  setSettingsBusy(true);
+  try { applySnapshot(await window.winTicker.clearAlpacaCredentials(), true); showToast("Alpaca credentials removed."); }
+  catch (error) { showToast(error.message || String(error), "error"); }
+  finally { setSettingsBusy(false); }
 }
 
 async function saveModalSettings() {
@@ -528,13 +568,15 @@ function renderRefreshTiming() {
   }
   const target = Number(state.nextRefreshAt);
   if (!Number.isFinite(target)) {
-    renderFooterMessage("idle", `Market data from Yahoo Finance · ${updated}`);
+    renderFooterMessage("idle", `Market data from ${state.settings?.dataProvider === "alpaca" ? "Alpaca IEX" : "Yahoo Finance"} · ${updated}`);
     return;
   }
   const totalSeconds = Math.max(0, Math.ceil((target - Date.now()) / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = String(totalSeconds % 60).padStart(2, "0");
-  renderFooterMessage("idle", `Market data from Yahoo Finance · ${updated} · Next refresh in ${minutes}:${seconds}`);
+  const source = state.settings?.dataProvider === "alpaca" ? "Alpaca IEX" : "Yahoo Finance";
+  const live = state.settings?.dataProvider === "alpaca" && state.providerCredentials?.alpaca?.streamState === "live" ? " · Streaming live" : "";
+  renderFooterMessage("idle", `Market data from ${source}${live} · ${updated} · Next refresh in ${minutes}:${seconds}`);
 }
 
 async function checkForUpdates() {
@@ -560,7 +602,7 @@ async function checkForUpdates() {
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
-  state.settings = snapshot.settings; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
+  state.settings = snapshot.settings; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
   state.quoteFailures = new Map(snapshot.quotes.filter((quote) => quote.error).map((quote) => [quote.symbol, quote]));
   state.alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts : [];
   state.lastUpdated = snapshot.lastUpdated; state.nextRefreshAt = snapshot.nextRefreshAt; state.refreshing = snapshot.refreshing;
@@ -615,8 +657,9 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-[elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.metricSequence]
+[elements.dataProvider, elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.metricSequence]
   .forEach((control) => control.addEventListener("change", saveModalSettings));
+elements.dataProvider.addEventListener("change", () => { updateSettingsAvailability(); updateRefreshWarnings(); });
 elements.refreshMinutes.addEventListener("change", updateRefreshWarnings);
 elements.displayMode.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.theme.addEventListener("change", () => { applyTheme(elements.theme.value); renderThemeToggle(elements.theme.value); void saveModalSettings(); });
@@ -628,6 +671,9 @@ elements.themeToggleButton.addEventListener("click", () => {
 });
 function bindSavedToggle(control) { control.addEventListener("click", () => { const enabled = !control.classList.contains("on"); control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled)); void saveModalSettings(); }); }
 [elements.launchAtLogin, elements.showTitle, elements.showExtendedHours, elements.pauseOnHover, elements.pulseOnUpdate].forEach(bindSavedToggle);
+elements.alpacaConnectButton.addEventListener("click", () => void saveAlpacaCredentials());
+elements.alpacaClearButton.addEventListener("click", () => void clearAlpacaCredentials());
+elements.alpacaSecretKey.addEventListener("keydown", (event) => { if (event.key === "Enter") void saveAlpacaCredentials(); });
 
 elements.refreshButton.addEventListener("click", async () => {
   state.refreshing = true; renderStatus();
