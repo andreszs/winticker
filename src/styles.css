@@ -229,14 +229,21 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .instrument-result:hover:not(:disabled), .instrument-result:focus-visible { border-color: color-mix(in srgb, var(--accent) 48%, var(--line)); outline: none; }
 .instrument-result.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
 .instrument-result:disabled { cursor: not-allowed; opacity: .48; }
+.instrument-result.current:disabled { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); opacity: 1; }
+.instrument-result.unsupported:disabled { opacity: .58; }
 .instrument-result-symbol strong, .instrument-result-symbol span, .instrument-result-name strong, .instrument-result-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .instrument-result-symbol strong { font-size: 13px; }
 .instrument-result-symbol span, .instrument-result-name span { margin-top: 3px; color: var(--muted); font-size: 9px; }
 .instrument-result-name { min-width: 0; }
 .instrument-result-name strong { font-size: 11px; }
 .instrument-type-badge { padding: 4px 7px; border-radius: 10px; background: var(--surface-3); color: var(--muted); font-size: 9px; font-weight: 700; }
+.instrument-type-badge.current { background: color-mix(in srgb, var(--accent) 14%, var(--surface-3)); color: var(--accent); }
+.instrument-type-badge.unavailable { color: #a56800; }
+[data-theme="dark"] .instrument-type-badge.unavailable { color: #ffbd5d; }
 .instrument-result-check { width: 21px; height: 21px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 6px; color: transparent; font-size: 13px; font-weight: 800; }
 .instrument-result.selected .instrument-result-check { border-color: var(--accent); background: var(--accent); color: white; }
+.instrument-result.current .instrument-result-check { border-color: var(--accent); background: var(--accent); color: white; }
+.instrument-result.unsupported .instrument-result-check { border-color: var(--line); color: var(--muted); }
 .instrument-empty { min-height: 150px; display: grid; place-items: center; padding: 24px; color: var(--muted); font-size: 11px; text-align: center; line-height: 1.5; }
 .instrument-footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 13px; border-top: 1px solid var(--line); margin-top: 11px; }
 .instrument-footer span { color: var(--muted); font-size: 10px; }

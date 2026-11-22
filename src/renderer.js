@@ -458,6 +458,14 @@ async function deleteAlert(id) {
 
 function pickerCapacity() { return state.picker.replaceRow ? 1 : Math.max(0, 10 - currentSymbols().length); }
 function resultAlreadyTracked(symbol) { const replaced = state.picker.replaceRow?.dataset.symbol; return currentSymbols().includes(symbol) && symbol !== replaced; }
+function resultIsCurrent(symbol) { return state.picker.replaceRow?.dataset.symbol === symbol; }
+function providerSupportsInstrument(item, provider = state.settings?.dataProvider) {
+  return !(provider === "finnhub" && item.type === "cryptocurrency");
+}
+function providerRestrictionText(item) {
+  if (state.settings?.dataProvider === "finnhub" && item.type === "cryptocurrency") return "Not supported by Finnhub Stock";
+  return "Not supported by the active provider";
+}
 function filteredPickerItems() {
   const query = state.picker.query.trim().toLocaleLowerCase("en-US");
   return state.picker.items.filter((item) => (state.picker.filter === "all" || item.type === state.picker.filter)
@@ -466,11 +474,16 @@ function filteredPickerItems() {
 
 function renderPickerSelection() {
   const count = state.picker.selected.size; const capacity = pickerCapacity();
+  const restrictedCrypto = state.settings?.dataProvider === "finnhub" && state.picker.filter === "cryptocurrency";
   elements.instrumentConfirmButton.disabled = count === 0;
   elements.instrumentConfirmButton.textContent = state.picker.replaceRow ? "Replace symbol" : `Add selected${count ? ` (${count})` : ""}`;
   elements.instrumentSelectionSummary.textContent = state.picker.replaceRow
-    ? count ? "Ready to replace this instrument" : "Select a replacement instrument"
-    : count ? `${count} selected · ${capacity - count} slot${capacity - count === 1 ? "" : "s"} left` : `${capacity} slot${capacity === 1 ? "" : "s"} available`;
+    ? count ? "Ready to replace this instrument"
+      : restrictedCrypto ? "Finnhub Stock does not support cryptocurrencies in WinTicker"
+        : "Select a replacement instrument"
+    : count ? `${count} selected · ${capacity - count} slot${capacity - count === 1 ? "" : "s"} left`
+      : restrictedCrypto ? "Finnhub Stock does not support cryptocurrencies in WinTicker"
+        : `${capacity} slot${capacity === 1 ? "" : "s"} available`;
 }
 
 function renderPickerResults() {
@@ -483,11 +496,15 @@ function renderPickerResults() {
   } else {
     elements.instrumentResults.innerHTML = items.map((item) => {
       const selected = state.picker.selected.has(item.symbol); const tracked = resultAlreadyTracked(item.symbol);
+      const current = resultIsCurrent(item.symbol); const unsupported = !providerSupportsInstrument(item);
+      const disabled = tracked || current || unsupported;
       const market = [item.exchange, item.currency].filter(Boolean).join(" · ") || "Yahoo Finance";
-      return `<button class="instrument-result${selected ? " selected" : ""}" type="button" role="option" data-symbol="${escapeHtml(item.symbol)}" aria-selected="${selected}" ${tracked ? "disabled" : ""}>
-        <span class="instrument-result-symbol"><strong>${escapeHtml(item.symbol)}</strong><span>${tracked ? "Already tracked" : escapeHtml(market)}</span></span>
+      const detail = current ? "Current instrument" : tracked ? "Already tracked" : unsupported ? providerRestrictionText(item) : market;
+      const badge = current ? "Current" : unsupported ? "Unavailable" : item.typeLabel;
+      return `<button class="instrument-result${selected ? " selected" : ""}${current ? " current" : ""}${unsupported && !current ? " unsupported" : ""}" type="button" role="option" data-symbol="${escapeHtml(item.symbol)}" aria-selected="${selected}"${current ? ' aria-current="true"' : ""} ${disabled ? "disabled" : ""}>
+        <span class="instrument-result-symbol"><strong>${escapeHtml(item.symbol)}</strong><span>${escapeHtml(detail)}</span></span>
         <span class="instrument-result-name"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.typeLabel)}</span></span>
-        <span class="instrument-type-badge">${escapeHtml(item.typeLabel)}</span><span class="instrument-result-check" aria-hidden="true">✓</span></button>`;
+        <span class="instrument-type-badge${current ? " current" : unsupported ? " unavailable" : ""}">${escapeHtml(badge)}</span><span class="instrument-result-check" aria-hidden="true">${unsupported && !current ? "—" : "✓"}</span></button>`;
     }).join("");
     elements.instrumentResults.querySelectorAll(".instrument-result:not(:disabled)").forEach((button) => button.addEventListener("click", () => togglePickerSelection(button.dataset.symbol)));
   }
@@ -498,6 +515,7 @@ function togglePickerSelection(symbol) {
   if (state.picker.selected.has(symbol)) state.picker.selected.delete(symbol);
   else {
     const item = state.picker.items.find((candidate) => candidate.symbol === symbol); if (!item) return;
+    if (resultIsCurrent(symbol) || resultAlreadyTracked(symbol) || !providerSupportsInstrument(item)) return;
     if (state.picker.replaceRow) state.picker.selected.clear();
     if (state.picker.selected.size >= pickerCapacity()) return showToast("The watchlist can contain up to 10 instruments.", "error");
     state.picker.selected.set(symbol, item);
