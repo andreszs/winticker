@@ -152,6 +152,9 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .quote-preview .down { color: var(--danger); }
 .quote-preview .error { color: #c67a00; font-weight: 700; }
 [data-theme="dark"] .quote-preview .error { color: #ffbd5d; }
+.quote-preview .quote-error-link { padding: 0; border: 0; border-radius: 3px; background: transparent; cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; }
+.quote-preview .quote-error-link:hover, .quote-preview .quote-error-link:focus-visible { outline: none; color: color-mix(in srgb, #c67a00 72%, var(--text)); text-decoration-style: solid; }
+[data-theme="dark"] .quote-preview .quote-error-link:hover, [data-theme="dark"] .quote-preview .quote-error-link:focus-visible { color: #ffd28c; }
 .alert-button, .remove-button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .alert-button { position: relative; }
 .alert-button:hover, .alert-button:focus-visible, .alert-button.configured { color: #c98b00; background: color-mix(in srgb, #f0b429 10%, transparent); outline: none; }
@@ -196,6 +199,16 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .modal-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 22px; }
 .modal-header h2 { margin: 0; font: 700 21px/1.2 "Segoe UI", sans-serif; }
 .modal-header .icon-button { width: 36px; height: 36px; }
+.quote-error-modal { width: min(520px, 100%); }
+.quote-error-modal .modal-header { margin-bottom: 16px; }
+.quote-error-modal .modal-header p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+.quote-error-details { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.quote-error-details > div { min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+.quote-error-details > div.wide { grid-column: 1 / -1; }
+.quote-error-details span, .quote-error-details strong { display: block; }
+.quote-error-details span { margin-bottom: 5px; color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: .8px; text-transform: uppercase; }
+.quote-error-details strong { overflow-wrap: anywhere; font-size: 12px; line-height: 1.4; }
+.quote-error-details pre { max-height: 150px; margin: 0; overflow: auto; color: var(--text); font: 11px/1.5 Consolas, "Courier New", monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
 .instrument-modal { width: min(680px, 100%); height: min(590px, calc(100vh - 50px)); display: flex; flex-direction: column; padding: 20px; overflow: hidden; }
 .instrument-header { flex: 0 0 auto; margin-bottom: 14px; }
 .instrument-header p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }

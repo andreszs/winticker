@@ -43,3 +43,17 @@ test("applies a streamed Finnhub trade to the latest quote", () => {
   assert.equal(updated.changePercent, 10);
   assert.equal(updated.fetchedAt, "2026-11-21T15:00:01.000Z");
 });
+
+test("preserves Finnhub's response message for an HTTP error", async () => {
+  const [result] = await fetchFinnhubQuotes(["7203.T"], "private-key", {
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ error: "You don't have access to this resource." }),
+    }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.detail, "You don't have access to this resource.");
+});

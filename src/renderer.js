@@ -2,6 +2,7 @@ const state = {
   settings: null, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
   refreshing: false, dirty: false, settingsSaving: false, appVersion: null, updateStatus: null,
   alertEditor: { symbol: null, editingId: null, returnFocus: null },
+  quoteError: { symbol: null, returnFocus: null },
   picker: { items: [], selected: new Map(), filter: "all", query: "", loading: false, replaceRow: null, returnFocus: null, requestId: 0 },
 };
 
@@ -17,6 +18,9 @@ const elements = {
   alertValuePrefix: document.querySelector("#alertValuePrefix"), alertValueSuffix: document.querySelector("#alertValueSuffix"), alertHint: document.querySelector("#alertHint"),
   alertSaveButton: document.querySelector("#alertSaveButton"), alertCancelEditButton: document.querySelector("#alertCancelEditButton"),
   alertList: document.querySelector("#alertList"), alertCount: document.querySelector("#alertCount"), alertPollNote: document.querySelector("#alertPollNote"),
+  quoteErrorModal: document.querySelector("#quoteErrorModal"), quoteErrorCloseButton: document.querySelector("#quoteErrorCloseButton"),
+  quoteErrorTitle: document.querySelector("#quoteErrorTitle"), quoteErrorSymbol: document.querySelector("#quoteErrorSymbol"), quoteErrorProvider: document.querySelector("#quoteErrorProvider"),
+  quoteErrorStatus: document.querySelector("#quoteErrorStatus"), quoteErrorRetry: document.querySelector("#quoteErrorRetry"), quoteErrorSummary: document.querySelector("#quoteErrorSummary"), quoteErrorResponse: document.querySelector("#quoteErrorResponse"),
   themeToggleButton: document.querySelector("#themeToggleButton"), refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
   saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
@@ -119,6 +123,44 @@ function renderFailureCountdowns() {
     detail.textContent = failureDetail(failure);
     detail.title = failure.errorDetail || failure.error || failureLabel(failure);
   });
+}
+
+function openQuoteErrorModal(symbol, returnFocus) {
+  const failure = state.quoteFailures.get(symbol);
+  if (!failure) return;
+  state.quoteError = { symbol, returnFocus };
+  elements.quoteErrorTitle.textContent = `${symbol} quote error`;
+  elements.quoteErrorSymbol.textContent = symbol;
+  elements.quoteErrorProvider.textContent = activeProviderName();
+  elements.quoteErrorStatus.textContent = failure.errorStatus ? `HTTP ${failure.errorStatus}` : "Not supplied";
+  elements.quoteErrorRetry.textContent = failure.permanentError ? "Automatic retries disabled" : "Will retry automatically";
+  elements.quoteErrorSummary.textContent = failure.error || failureLabel(failure);
+  elements.quoteErrorResponse.textContent = failure.errorDetail || "The provider did not return additional details.";
+  elements.quoteErrorModal.hidden = false;
+  elements.quoteErrorCloseButton.focus();
+}
+
+function closeQuoteErrorModal() {
+  const returnFocus = state.quoteError.returnFocus;
+  elements.quoteErrorModal.hidden = true;
+  state.quoteError = { symbol: null, returnFocus: null };
+  if (returnFocus?.isConnected) returnFocus.focus();
+}
+
+function bindQuoteErrorDetail(detail, symbol, failure) {
+  detail.classList.toggle("quote-error-link", Boolean(failure));
+  if (!failure) {
+    detail.removeAttribute("role"); detail.removeAttribute("tabindex"); detail.removeAttribute("aria-label");
+    detail.onclick = null; detail.onkeydown = null;
+    return;
+  }
+  detail.setAttribute("role", "button"); detail.setAttribute("tabindex", "0");
+  detail.setAttribute("aria-label", `Show error details for ${symbol}`);
+  detail.onclick = () => openQuoteErrorModal(symbol, detail);
+  detail.onkeydown = (event) => {
+    if (!["Enter", " "].includes(event.key)) return;
+    event.preventDefault(); openQuoteErrorModal(symbol, detail);
+  };
 }
 
 function setDirty(dirty = true) {
@@ -243,6 +285,7 @@ function createStockRow(symbol, index) {
     <button class="remove-button" type="button" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button>`;
   row.querySelector(".symbol-button").addEventListener("click", (event) => openInstrumentPicker(row, event.currentTarget));
   row.querySelector(".alert-button").addEventListener("click", (event) => openAlertModal(symbol, event.currentTarget));
+  bindQuoteErrorDetail(row.querySelector(".quote-preview span"), symbol, failure);
   const handle = row.querySelector(".drag-handle");
   handle.addEventListener("dragstart", (event) => {
     draggedRow = row; dragStartOrder = currentSymbols().join("\0"); row.classList.add("dragging");
@@ -701,6 +744,7 @@ function applySnapshot(snapshot, preserveForm = false) {
     const detail = preview.querySelector("span"); detail.textContent = failure ? failureDetail(failure) : quote ? percentText(quote) : instrumentName(row.dataset.symbol);
     detail.className = failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
     detail.title = failure?.errorDetail || failure?.error || instrumentName(row.dataset.symbol);
+    bindQuoteErrorDetail(detail, row.dataset.symbol, failure);
   });
   refreshAlertDecorations();
   if (!elements.alertModal.hidden && state.alertEditor.symbol) {
@@ -734,11 +778,15 @@ elements.alertSaveButton.addEventListener("click", () => void saveAlert());
 elements.alertThreshold.addEventListener("keydown", (event) => { if (event.key === "Enter") void saveAlert(); });
 elements.alertCancelEditButton.addEventListener("click", resetAlertEditor);
 
+elements.quoteErrorCloseButton.addEventListener("click", closeQuoteErrorModal);
+elements.quoteErrorModal.addEventListener("mousedown", (event) => { if (event.target === elements.quoteErrorModal) closeQuoteErrorModal(); });
+
 elements.settingsButton.addEventListener("click", openSettings); elements.settingsCloseButton.addEventListener("click", closeSettings);
 elements.settingsModal.addEventListener("mousedown", (event) => { if (event.target === elements.settingsModal) closeSettings(); });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
-    if (!elements.instrumentModal.hidden) closeInstrumentPicker();
+    if (!elements.quoteErrorModal.hidden) closeQuoteErrorModal();
+    else if (!elements.instrumentModal.hidden) closeInstrumentPicker();
     else if (!elements.alertModal.hidden) closeAlertModal();
     else if (!elements.settingsModal.hidden) closeSettings();
   }

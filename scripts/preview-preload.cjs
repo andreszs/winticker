@@ -30,7 +30,7 @@ const sample = {
   quotes: [
     { symbol: "AAPL", price: 350.42, changePercent: 0.35, currency: "USD" },
     { symbol: "MSFT", price: 495.17, changePercent: -0.63, currency: "USD" },
-    { symbol: "NVDA", price: 140.20, changePercent: -3.96, currency: "USD", error: "Quote request failed with HTTP 429.", errorStatus: 429, retryAt: Date.now() + 125_000, failureCount: 2 },
+    { symbol: "NVDA", currency: "USD", error: "Access denied by Finnhub (HTTP 403).", errorDetail: "You don't have access to this resource.", errorStatus: 403, permanentError: true, failureCount: 1 },
     { symbol: "AMZN", price: 254.70, changePercent: -1.04, currency: "USD" },
     { symbol: "GOOGL", price: 277.95, changePercent: 1.94, currency: "USD" },
   ],

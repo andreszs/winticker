@@ -21,3 +21,14 @@ test("treats empty Finnhub quotes as unsupported without retrying", () => {
   assert.equal(result.permanent, true);
   assert.equal(result.message, "Not supported by Finnhub.");
 });
+
+test("treats Finnhub 403 plan denials as permanent and preserves their detail", () => {
+  const result = classifyProviderFailure("finnhub", {
+    status: 403,
+    error: "Finnhub quote request failed with HTTP 403.",
+    detail: "You don't have access to this resource.",
+  });
+  assert.equal(result.permanent, true);
+  assert.equal(result.message, "Access denied by Finnhub (HTTP 403).");
+  assert.equal(result.detail, "You don't have access to this resource.");
+});

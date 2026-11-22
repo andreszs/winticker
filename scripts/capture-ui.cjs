@@ -22,6 +22,12 @@ app.whenReady().then(async () => {
   fs.mkdirSync(outputDirectory, { recursive: true });
   const mainImage = await window.webContents.capturePage();
   fs.writeFileSync(path.join(outputDirectory, "winticker-main.png"), mainImage.toPNG());
+  const errorState = await window.webContents.executeJavaScript('document.querySelector(".quote-error-link").click(); ({ visible: !document.querySelector("#quoteErrorModal").hidden, display: getComputedStyle(document.querySelector("#quoteErrorModal")).display, rect: document.querySelector("#quoteErrorModal").getBoundingClientRect().toJSON() })');
+  if (!errorState.visible || errorState.display === "none") throw new Error(`Quote error modal did not open for capture: ${JSON.stringify(errorState)}`);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const errorImage = await window.webContents.capturePage();
+  fs.writeFileSync(path.join(outputDirectory, "winticker-quote-error-current.png"), errorImage.toPNG());
+  await window.webContents.executeJavaScript('document.querySelector("#quoteErrorCloseButton").click()');
   const settingsVisible = await window.webContents.executeJavaScript('document.querySelector("#settingsButton").click(); !document.querySelector("#settingsModal").hidden');
   if (!settingsVisible) throw new Error("Settings modal did not open for capture.");
   await new Promise((resolve) => setTimeout(resolve, 250));

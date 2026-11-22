@@ -295,6 +295,29 @@
       </section>
     </div>
 
+    <div class="modal-backdrop" id="quoteErrorModal" role="presentation" hidden>
+      <section class="modal quote-error-modal" aria-labelledby="quoteErrorTitle" aria-modal="true" role="dialog">
+        <div class="modal-header">
+          <div>
+            <span class="eyebrow">MARKET DATA</span>
+            <h2 id="quoteErrorTitle">Quote error</h2>
+            <p>Details reported by the active data provider.</p>
+          </div>
+          <button class="icon-button" id="quoteErrorCloseButton" type="button" aria-label="Close quote error details" title="Close">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71 12 12l-6.3-6.29-1.4 1.41L10.59 13 4.3 19.29l1.4 1.41 6.3-6.29 6.3 6.29 1.4-1.41L13.41 13l6.29-6.29-1.4-1.41Z"/></svg>
+          </button>
+        </div>
+        <div class="quote-error-details">
+          <div><span>Instrument</span><strong id="quoteErrorSymbol">—</strong></div>
+          <div><span>Provider</span><strong id="quoteErrorProvider">—</strong></div>
+          <div><span>HTTP status</span><strong id="quoteErrorStatus">—</strong></div>
+          <div><span>Retry policy</span><strong id="quoteErrorRetry">—</strong></div>
+          <div class="wide"><span>Summary</span><strong id="quoteErrorSummary">—</strong></div>
+          <div class="wide"><span>Provider response</span><pre id="quoteErrorResponse">—</pre></div>
+        </div>
+      </section>
+    </div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="renderer.js"></script>
   </body>
