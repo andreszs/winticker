@@ -47,7 +47,8 @@ test("uses a classic Android trash icon and a clearly visible live radar pulse",
 });
 
 test("shows a live minute-and-second countdown to the next scheduled refresh", () => {
-  assert.match(renderer, /Next refresh in \$\{minutes\}:\$\{seconds\}/);
+  assert.match(renderer, /"Next REST snapshot" : "Next refresh"/);
+  assert.match(renderer, /\$\{nextRefreshLabel\} in \$\{minutes\}:\$\{seconds\}/);
   assert.match(renderer, /setInterval\(renderRefreshTiming, 1000\)/);
   assert.match(renderer, /state\.nextRefreshAt = snapshot\.nextRefreshAt/);
 });

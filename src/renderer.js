@@ -605,7 +605,8 @@ function renderRefreshTiming() {
   const seconds = String(totalSeconds % 60).padStart(2, "0");
   const source = state.settings?.dataProvider === "alpaca" ? "Alpaca IEX" : "Yahoo Finance";
   const live = state.settings?.dataProvider === "alpaca" && state.providerCredentials?.alpaca?.streamState === "live" ? " · Streaming live" : "";
-  renderFooterMessage("idle", `Market data from ${source}${live} · ${updated} · Next refresh in ${minutes}:${seconds}`);
+  const nextRefreshLabel = state.settings?.dataProvider === "alpaca" ? "Next REST snapshot" : "Next refresh";
+  renderFooterMessage("idle", `Market data from ${source}${live} · ${updated} · ${nextRefreshLabel} in ${minutes}:${seconds}`);
 }
 
 async function checkForUpdates() {
