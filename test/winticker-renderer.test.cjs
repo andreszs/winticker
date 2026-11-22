@@ -372,4 +372,7 @@ test("renders a matrix warning and HTTP error text for failed quotes", () => {
   });
   assert.match(svg, /class="quote-error-indicator"/);
   assert.match(svg, /#ffbd5d/);
+  assert.match(svg, /#f4f7fb/);
+  const indicator = svg.match(/<g class="quote-error-indicator">([\s\S]*?)<\/g>/)?.[1] || "";
+  assert.equal((indicator.match(/<rect /g) || []).length, 24);
 });
