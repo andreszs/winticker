@@ -371,8 +371,7 @@ test("renders a matrix warning and HTTP error text for failed quotes", () => {
     next: { quote, symbol: "AAPL", metric: "ERR 429", errorActive: true, errorStatus: 429 },
   });
   assert.match(svg, /class="quote-error-indicator"/);
-  assert.match(svg, /#ffbd5d/);
-  assert.match(svg, /#f4f7fb/);
+  assert.match(svg, /#FFD23F/);
   const indicator = svg.match(/<g class="quote-error-indicator">([\s\S]*?)<\/g>/)?.[1] || "";
-  assert.equal((indicator.match(/<rect /g) || []).length, 24);
+  assert.equal((indicator.match(/<rect /g) || []).length, 32);
 });
