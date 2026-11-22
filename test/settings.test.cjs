@@ -84,6 +84,11 @@ test("keeps the top AppBar opt-in by default", () => {
   assert.equal(normalizeSettings({ useAppBar: "true" }).useAppBar, false);
 });
 
+test("keeps quote updates active by default and persists pause state", () => {
+  assert.equal(normalizeSettings({}).updatesPaused, false);
+  assert.equal(normalizeSettings({ updatesPaused: true }).updatesPaused, true);
+});
+
 test("forces continuous tape whenever the top AppBar is active", () => {
   assert.equal(normalizeSettings({ useAppBar: true, displayMode: "rotate" }).displayMode, "tape");
   assert.equal(normalizeSettings({ useAppBar: false, displayMode: "rotate" }).displayMode, "rotate");

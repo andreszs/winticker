@@ -335,6 +335,7 @@ function ensureInstrumentMetadata() {
 }
 
 async function hydrateInstrumentMetadata() {
+  if (settings.updatesPaused) return;
   const current = new Map((settings.instruments || []).map((item) => [item.symbol, item]));
   const visible = new Set(visibleSymbols());
   const unresolved = settings.symbols.filter((symbol) => {
@@ -346,8 +347,10 @@ async function hydrateInstrumentMetadata() {
 
   let changed = false;
   for (const symbol of unresolved) {
+    if (settings.updatesPaused) return;
     try {
       const item = await fetchInstrumentDetails(symbol);
+      if (settings.updatesPaused) return;
       if (item) { current.set(symbol, item); changed = true; }
     } catch {
       // Keep the suffix-based fallback when the metadata service is unavailable.
@@ -466,6 +469,7 @@ function frameTargets() {
       directory: path.join(localData, "WinTicker"),
       metricsName: "winticker-metrics.txt",
       stateName: "winticker-state.txt",
+      menuStateName: "winticker-menu.txt",
       frameName: (theme) => `winticker-frame-${theme}.png`,
       tapeName: (theme) => `winticker-tape-${theme}.png`,
       gridImageName: (theme) => `winticker-grid-${theme}.png`,
@@ -475,6 +479,7 @@ function frameTargets() {
       directory: path.join(localData, "TickerPin"),
       metricsName: "deskband-metrics.txt",
       stateName: "deskband-state.txt",
+      menuStateName: "deskband-menu.txt",
       frameName: (theme) => `deskband-frame-${theme}.png`,
       tapeName: (theme) => `deskband-tape-${theme}.png`,
       gridImageName: (theme) => `deskband-grid-${theme}.png`,
@@ -663,10 +668,16 @@ async function renderFrame(job) {
   }
   tapeRenderSignature = null;
   const svg = renderAnimatedDeskBandSvg(job);
-  const image = await sharp(Buffer.from(svg)).png().toBuffer();
+  const background = buildGridBackground(job);
+  const [image, backgroundImage] = await Promise.all([
+    sharp(Buffer.from(svg)).png().toBuffer(),
+    sharp(Buffer.from(background.svg)).png().toBuffer(),
+  ]);
   for (const target of job.targets) {
     fs.mkdirSync(target.directory, { recursive: true });
     writeFrameFile(path.join(target.directory, target.frameName(job.theme)), image);
+    writeFrameFile(path.join(target.directory, target.gridImageName(job.theme)), backgroundImage);
+    writeFrameFile(path.join(target.directory, target.gridManifestName(job.theme)), Buffer.from(background.manifest, "utf8"));
   }
 }
 
@@ -715,6 +726,7 @@ function writeDeskBandState(symbol, quote, error = null, alertId = null) {
     "standard",
     alertId || "",
     alertId ? "1" : "0",
+    settings.updatesPaused ? "1" : "0",
   ].map((value) => String(value).replace(/[\t\r\n]/g, " "));
   try {
     for (const target of frameTargets()) {
@@ -727,7 +739,24 @@ function writeDeskBandState(symbol, quote, error = null, alertId = null) {
   }
 }
 
+function writeNativeMenuState() {
+  const hidden = new Set(settings.hiddenSymbols || []);
+  const lines = [
+    ["1", settings.updatesPaused ? "1" : "0", settings.useAppBar ? "1" : "0", settings.displayMode].join("\t"),
+    ...settings.symbols.map((symbol) => [symbol, hidden.has(symbol) ? "0" : "1"].join("\t")),
+  ];
+  try {
+    for (const target of frameTargets()) {
+      fs.mkdirSync(target.directory, { recursive: true });
+      writeFrameFile(path.join(target.directory, target.menuStateName), Buffer.from(`${lines.join("\n")}\n`, "utf8"));
+    }
+  } catch (error) {
+    console.error("Could not update the native ticker menu state:", error);
+  }
+}
+
 function updateTray() {
+  writeNativeMenuState();
   const item = currentDisplayItem();
   const symbol = item?.symbol || currentSymbol();
   const quote = quotes.get(symbol);
@@ -772,7 +801,8 @@ function rebuildTrayMenu() {
     { type: "separator" },
     ...quoteItems,
     { type: "separator" },
-    { label: refreshing ? "Refreshing quotes…" : "Refresh now", enabled: !refreshing, click: () => void refreshQuotes({ force: true }) },
+    { label: settings.updatesPaused ? "Updates paused" : refreshing ? "Refreshing quotes…" : "Refresh now", enabled: !settings.updatesPaused && !refreshing, click: () => void refreshQuotes({ force: true }) },
+    { label: settings.updatesPaused ? "Resume updates" : "Pause updates", click: () => void setUpdatesPaused(!settings.updatesPaused) },
     { label: "Settings", click: showWindow },
     { type: "separator" },
     { label: "Quit WinTicker", click: () => { quitting = true; app.quit(); } },
@@ -886,6 +916,36 @@ function commandLineAlertId(commandLine) {
   return ALERT_ID_PATTERN.test(id) ? id : null;
 }
 
+function commandLineValue(commandLine, prefix) {
+  const argument = commandLine.find((value) => String(value).startsWith(prefix));
+  return argument ? String(argument).slice(prefix.length).replace(/^"|"$/g, "") : null;
+}
+
+async function handleNativeCommand(commandLine) {
+  if (commandLine.some((value) => String(value) === "--quit")) {
+    quitting = true;
+    app.quit();
+    return true;
+  }
+  const pauseValue = commandLineValue(commandLine, "--set-updates-paused=");
+  if (pauseValue === "0" || pauseValue === "1") {
+    await setUpdatesPaused(pauseValue === "1");
+    return true;
+  }
+  const displayMode = commandLineValue(commandLine, "--set-display-mode=");
+  if (["rotate", "tape"].includes(displayMode)) {
+    setDisplayMode(displayMode);
+    return true;
+  }
+  const visibility = commandLineValue(commandLine, "--set-symbol-visibility=");
+  const separator = visibility?.lastIndexOf(":") ?? -1;
+  if (separator > 0 && ["0", "1"].includes(visibility.slice(separator + 1))) {
+    await setSymbolVisibility(visibility.slice(0, separator), visibility.slice(separator + 1) === "1");
+    return true;
+  }
+  return false;
+}
+
 function stopAlpacaStream() {
   if (alpacaReconnectTimer) clearTimeout(alpacaReconnectTimer);
   if (alpacaPublishTimer) clearTimeout(alpacaPublishTimer);
@@ -912,7 +972,7 @@ function scheduleAlpacaStreamPublish() {
 }
 
 function scheduleAlpacaReconnect() {
-  if (settings.dataProvider !== "alpaca" || !visibleSymbols().length || alpacaReconnectTimer || quitting) return;
+  if (settings.updatesPaused || settings.dataProvider !== "alpaca" || !visibleSymbols().length || alpacaReconnectTimer || quitting) return;
   alpacaReconnectTimer = setTimeout(() => {
     alpacaReconnectTimer = null;
     startAlpacaStream();
@@ -920,7 +980,7 @@ function scheduleAlpacaReconnect() {
 }
 
 function startAlpacaStream() {
-  if (settings.dataProvider !== "alpaca" || alpacaSocket) return;
+  if (settings.updatesPaused || settings.dataProvider !== "alpaca" || alpacaSocket) return;
   const credentials = loadProviderCredentials("alpaca");
   const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
   if (!credentials || !symbols.length || typeof WebSocket !== "function") return;
@@ -949,7 +1009,7 @@ function startAlpacaStream() {
         continue;
       }
       const symbol = String(event?.S || "").toUpperCase();
-      if (!symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
+      if (settings.updatesPaused || !symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
       const updated = applyAlpacaStreamEvent(quotes.get(symbol), event);
       if (!updated) continue;
       quotes.set(symbol, updated);
@@ -998,7 +1058,7 @@ function scheduleFinnhubStreamPublish() {
 }
 
 function scheduleFinnhubReconnect() {
-  if (settings.dataProvider !== "finnhub" || !visibleSymbols().length || finnhubReconnectTimer || quitting) return;
+  if (settings.updatesPaused || settings.dataProvider !== "finnhub" || !visibleSymbols().length || finnhubReconnectTimer || quitting) return;
   finnhubReconnectTimer = setTimeout(() => {
     finnhubReconnectTimer = null;
     startFinnhubStream();
@@ -1006,7 +1066,7 @@ function scheduleFinnhubReconnect() {
 }
 
 function startFinnhubStream() {
-  if (settings.dataProvider !== "finnhub" || finnhubSocket) return;
+  if (settings.updatesPaused || settings.dataProvider !== "finnhub" || finnhubSocket) return;
   const credentials = loadProviderCredentials("finnhub");
   const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
   if (!credentials?.apiKey || !symbols.length || typeof WebSocket !== "function") return;
@@ -1034,7 +1094,7 @@ function startFinnhubStream() {
     if (event?.type !== "trade" || !Array.isArray(event.data)) return;
     for (const trade of event.data) {
       const symbol = String(trade?.s || "").toUpperCase();
-      if (!symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
+      if (settings.updatesPaused || !symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
       const updated = applyFinnhubTrade(quotes.get(symbol), trade);
       if (!updated) continue;
       quotes.set(symbol, updated);
@@ -1063,6 +1123,7 @@ function stopProviderStreams() {
 }
 
 function startProviderStream() {
+  if (settings.updatesPaused) return;
   if (settings.dataProvider === "alpaca") startAlpacaStream();
   else if (settings.dataProvider === "finnhub") startFinnhubStream();
 }
@@ -1138,6 +1199,7 @@ async function providerMarketStatusResolver(symbols) {
 function scheduleProviderMarketStatusRefresh() {
   if (marketStatusTimer) clearTimeout(marketStatusTimer);
   marketStatusTimer = null;
+  if (settings.updatesPaused) return;
   if (!["alpaca", "finnhub"].includes(settings.dataProvider)) return;
   const prefix = `${settings.dataProvider}:`;
   const deadlines = [...providerMarketStatusCache.entries()]
@@ -1153,9 +1215,11 @@ function scheduleProviderMarketStatusRefresh() {
 }
 
 async function refreshProviderMarketStates() {
+  if (settings.updatesPaused) return;
   try {
     const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
     const statusForSymbol = await providerMarketStatusResolver(symbols);
+    if (settings.updatesPaused) return;
     let changed = false;
     for (const symbol of symbols) {
       const quote = quotes.get(symbol);
@@ -1206,6 +1270,7 @@ function nextProviderRefreshAt(quote, options = {}) {
 }
 
 async function refreshQuotes(options = {}) {
+  if (settings.updatesPaused) return snapshot();
   if (refreshing) return snapshot();
   const force = options.force === true;
   const now = Date.now();
@@ -1228,7 +1293,7 @@ async function refreshQuotes(options = {}) {
     const currentlyVisible = new Set(visibleSymbols());
     for (const result of results) {
       const resultSymbol = result.ok ? result.quote.symbol : result.symbol;
-      if (!currentlyVisible.has(resultSymbol)) continue;
+      if (settings.updatesPaused || !currentlyVisible.has(resultSymbol)) continue;
       if (result.ok) {
         const previous = quotes.get(result.quote.symbol);
         if (previous && previous.price !== result.quote.price) priceChanged = true;
@@ -1272,7 +1337,7 @@ async function refreshQuotes(options = {}) {
   } catch (error) {
     const currentlyVisible = new Set(visibleSymbols());
     for (const symbol of dueSymbols) {
-      if (!currentlyVisible.has(symbol)) continue;
+      if (settings.updatesPaused || !currentlyVisible.has(symbol)) continue;
       const failureCount = (quoteFailureCounts.get(symbol) || 0) + 1;
       quoteFailureCounts.set(symbol, failureCount);
       const retryAt = Date.now() + retryDelayMs({
@@ -1367,6 +1432,11 @@ function startTimers() {
 
 function restartRefreshTimer() {
   if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = null;
+  if (settings.updatesPaused) {
+    nextAutomaticRefreshAt = null;
+    return;
+  }
   const intervalMs = settings.refreshMinutes * 60_000;
   nextAutomaticRefreshAt = nextCadenceAt({
     now: Date.now(),
@@ -1435,6 +1505,70 @@ function applyLoginSetting() {
     projectPath: path.resolve(__dirname, ".."),
     isPackaged: app.isPackaged,
   }));
+}
+
+async function setSymbolVisibility(rawSymbol, visible) {
+  const symbol = String(rawSymbol || "").trim().toUpperCase();
+  if (!settings.symbols.includes(symbol)) throw new Error("Save this instrument before changing its visibility.");
+  const hidden = new Set(settings.hiddenSymbols || []);
+  const wasVisible = !hidden.has(symbol);
+  const shouldBeVisible = visible === true;
+  if (wasVisible === shouldBeVisible) return snapshot();
+  if (shouldBeVisible) hidden.delete(symbol);
+  else hidden.add(symbol);
+
+  settings = normalizeSettings({ ...settings, hiddenSymbols: [...hidden] });
+  stopProviderStreams();
+  currentIndex = 0;
+  nextQuoteRefreshAt.delete(symbol);
+  quoteFailureCounts.delete(symbol);
+  if (!shouldBeVisible) {
+    quoteErrors.delete(symbol);
+    alerts.filter((alert) => alert.symbol === symbol).forEach((alert) => closeAlertNotification(alert.id));
+  }
+  persistSettings();
+  startTimers();
+  updateTray();
+  if (shouldBeVisible) await refreshQuotes();
+  startProviderStream();
+  const data = snapshot();
+  send("quotes:updated", data);
+  return data;
+}
+
+function setDisplayMode(mode) {
+  if (!["rotate", "tape"].includes(mode)) return snapshot();
+  const next = normalizeSettings({ ...settings, displayMode: mode });
+  if (next.displayMode === settings.displayMode) return snapshot();
+  settings = next;
+  persistSettings();
+  startTimers();
+  updateTray();
+  const data = snapshot();
+  send("quotes:updated", data);
+  return data;
+}
+
+async function setUpdatesPaused(paused) {
+  const nextPaused = paused === true;
+  if (settings.updatesPaused === nextPaused) return snapshot();
+  settings = normalizeSettings({ ...settings, updatesPaused: nextPaused });
+  persistSettings();
+  if (nextPaused) {
+    stopProviderStreams();
+    if (marketStatusTimer) clearTimeout(marketStatusTimer);
+    marketStatusTimer = null;
+  }
+  startTimers();
+  updateTray();
+  if (!nextPaused) {
+    await refreshQuotes({ force: true });
+    startProviderStream();
+  }
+  const data = snapshot();
+  send("quotes:updated", data);
+  send("status:updated", { refreshing: false, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
+  return data;
 }
 
 function registerIpc() {
@@ -1578,34 +1712,7 @@ function registerIpc() {
     return data;
   });
   ipcMain.handle("alerts:acknowledge", (_event, id) => acknowledgeAlert(id));
-  ipcMain.handle("symbols:set-visibility", async (_event, rawSymbol, visible) => {
-    const symbol = String(rawSymbol || "").trim().toUpperCase();
-    if (!settings.symbols.includes(symbol)) throw new Error("Save this instrument before changing its visibility.");
-    const hidden = new Set(settings.hiddenSymbols || []);
-    const wasVisible = !hidden.has(symbol);
-    const shouldBeVisible = visible === true;
-    if (wasVisible === shouldBeVisible) return snapshot();
-    if (shouldBeVisible) hidden.delete(symbol);
-    else hidden.add(symbol);
-
-    settings = normalizeSettings({ ...settings, hiddenSymbols: [...hidden] });
-    stopProviderStreams();
-    currentIndex = 0;
-    nextQuoteRefreshAt.delete(symbol);
-    quoteFailureCounts.delete(symbol);
-    if (!shouldBeVisible) {
-      quoteErrors.delete(symbol);
-      alerts.filter((alert) => alert.symbol === symbol).forEach((alert) => closeAlertNotification(alert.id));
-    }
-    persistSettings();
-    startTimers();
-    updateTray();
-    if (shouldBeVisible) await refreshQuotes();
-    startProviderStream();
-    const data = snapshot();
-    send("quotes:updated", data);
-    return data;
-  });
+  ipcMain.handle("symbols:set-visibility", (_event, rawSymbol, visible) => setSymbolVisibility(rawSymbol, visible));
   ipcMain.handle("window:hide", () => {
     hideToTray(mainWindow);
   });
@@ -1689,10 +1796,10 @@ function registerIpc() {
   });
 }
 
-app.on("second-instance", (_event, commandLine) => {
+app.on("second-instance", async (_event, commandLine) => {
   const alertId = commandLineAlertId(commandLine);
   if (alertId) acknowledgeAlert(alertId);
-  else if (!shouldStartHidden(commandLine)) showWindow();
+  else if (!await handleNativeCommand(commandLine) && !shouldStartHidden(commandLine)) showWindow();
 });
 app.on("before-quit", () => { quitting = true; stopProviderStreams(); stopAppBar(); });
 app.on("window-all-closed", () => {
@@ -1710,6 +1817,7 @@ app.whenReady().then(async () => {
   applyLoginSetting();
   syncAppBarMode();
   writeDeskBandState(currentSymbol(), null, "Loading quote…");
+  writeNativeMenuState();
   createWindow(!startHidden);
   startTimers();
   const startupAlertId = commandLineAlertId(process.argv);

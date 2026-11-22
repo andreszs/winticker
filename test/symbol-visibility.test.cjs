@@ -34,5 +34,5 @@ test("filters hidden symbols out of refreshes, streams, status, alerts, and tick
 test("re-queries only a newly shown symbol and ignores an in-flight hidden result", () => {
   assert.match(main, /nextQuoteRefreshAt\.delete\(symbol\)/);
   assert.match(main, /if \(shouldBeVisible\) await refreshQuotes\(\)/);
-  assert.match(main, /if \(!currentlyVisible\.has\(resultSymbol\)\) continue/);
+  assert.match(main, /if \(settings\.updatesPaused \|\| !currentlyVisible\.has\(resultSymbol\)\) continue/);
 });

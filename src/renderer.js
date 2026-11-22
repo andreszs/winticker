@@ -628,6 +628,7 @@ function settingsPayload(symbols) {
   const instruments = symbols.map((symbol) => instrumentDetails(symbol));
   const hiddenSymbols = (state.settings.hiddenSymbols || []).filter((symbol) => symbols.includes(symbol));
   return { symbols, hiddenSymbols, instruments, dataProvider: elements.dataProvider.value, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
+    updatesPaused: state.settings.updatesPaused === true,
     useAppBar: elements.useAppBar.classList.contains("on"),
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
     showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
@@ -694,8 +695,10 @@ async function saveModalSettings() {
 
 function renderStatus(errors = 0) {
   const badge = elements.statusBadge; const label = badge.querySelector("strong");
-  elements.refreshButton.classList.toggle("spinning", state.refreshing); elements.refreshButton.disabled = state.refreshing; badge.classList.remove("live", "error");
-  if (state.refreshing) label.textContent = "Updating";
+  const paused = state.settings?.updatesPaused === true;
+  elements.refreshButton.classList.toggle("spinning", state.refreshing); elements.refreshButton.disabled = state.refreshing || paused; badge.classList.remove("live", "error");
+  if (paused) label.textContent = "Paused";
+  else if (state.refreshing) label.textContent = "Updating";
   else if (errors > 0 && state.quotes.size === 0) { badge.classList.add("error"); label.textContent = "Offline"; }
   else { badge.classList.add("live"); label.textContent = errors > 0 ? "Partially live" : "Live"; }
   renderRefreshTiming();
@@ -734,6 +737,10 @@ function renderRefreshTiming() {
   renderFailureCountdowns();
   if (state.updateStatus) {
     renderFooterMessage(state.updateStatus.kind, state.updateStatus.message, state.updateStatus.releaseUrl);
+    return;
+  }
+  if (state.settings?.updatesPaused) {
+    renderFooterMessage("idle", "Updates paused · showing the last received prices");
     return;
   }
   const updated = state.lastUpdated

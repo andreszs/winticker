@@ -22,8 +22,8 @@ namespace WinTicker.Native
         private const string BandClsid = "{8B9C6CF8-6F58-4B55-8E7D-3F74E0D6A1C2}";
         private const string CategoryClsid = "{00021492-0000-0000-C000-000000000046}";
         private const string TrayBandServiceClsid = "E6442437-6C68-4F52-94DD-2CFED267EFB9";
-        private const string AssemblyName = "WinTickerDeskBand, Version=3.1.0.0, Culture=neutral, PublicKeyToken=null";
-        private const string AssemblyVersion = "3.1.0.0";
+        private const string AssemblyName = "WinTickerDeskBand, Version=3.2.0.0, Culture=neutral, PublicKeyToken=null";
+        private const string AssemblyVersion = "3.2.0.0";
         private const string ClassName = "WinTicker.Native.WinTickerDeskBand";
         private const string RuntimeVersion = "v4.0.30319";
 

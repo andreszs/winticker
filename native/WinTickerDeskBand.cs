@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("WinTicker DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace WinTicker.Native
 {
@@ -164,6 +164,7 @@ namespace WinTicker.Native
         private readonly string statePath;
         private readonly string frameDirectory;
         private readonly string metricsPath;
+        private readonly string menuStatePath;
         private string rawState = String.Empty;
         private string rawMetrics = String.Empty;
         private QuoteState quote = QuoteState.Loading();
@@ -179,6 +180,7 @@ namespace WinTicker.Native
         private DateTime matrixBackgroundWriteTime;
         private string matrixBackgroundPath = String.Empty;
         private GridMetrics gridMetrics;
+        private bool pauseBlinkOn;
         private int tapeOffsetCells;
         private long nextTapeStep;
         private int refreshWorkerRunning;
@@ -200,13 +202,14 @@ namespace WinTicker.Native
             frameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinTicker");
             statePath = Path.Combine(frameDirectory, "winticker-state.txt");
             metricsPath = Path.Combine(frameDirectory, "winticker-metrics.txt");
+            menuStatePath = Path.Combine(frameDirectory, "winticker-menu.txt");
             toolTip = new ToolTip();
             refreshTimer = new System.Windows.Forms.Timer();
             refreshTimer.Interval = 50;
             refreshTimer.Tick += delegate { QueueRefreshState(); };
             animationTimer = new System.Windows.Forms.Timer();
             animationTimer.Interval = 16;
-            animationTimer.Tick += delegate { AdvanceTape(); };
+            animationTimer.Tick += delegate { AdvanceTape(); AdvancePauseBlink(); };
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -220,12 +223,27 @@ namespace WinTicker.Native
                 g.CompositingMode = CompositingMode.SourceOver;
                 g.DrawImageUnscaled(matrixBackground, 0, 0);
                 DrawTape(g);
+                DrawPauseIndicator(g);
                 return;
             }
             if (renderedFrame != null && renderedFrame.Width == ClientSize.Width && renderedFrame.Height == ClientSize.Height)
             {
                 g.CompositingMode = CompositingMode.SourceOver;
-                g.DrawImageUnscaled(renderedFrame, 0, 0);
+                int pauseWidth = PauseAreaWidth();
+                if (quote.UpdatesPaused && pauseWidth > 0 && pauseWidth < ClientSize.Width)
+                {
+                    g.SetClip(new Rectangle(pauseWidth, 0, ClientSize.Width - pauseWidth, ClientSize.Height));
+                    g.DrawImageUnscaled(renderedFrame, 0, 0);
+                    g.ResetClip();
+                    if (matrixBackground != null && matrixBackground.Width == ClientSize.Width && matrixBackground.Height == ClientSize.Height)
+                    {
+                        g.SetClip(new Rectangle(0, 0, pauseWidth, ClientSize.Height));
+                        g.DrawImageUnscaled(matrixBackground, 0, 0);
+                        g.ResetClip();
+                    }
+                }
+                else g.DrawImageUnscaled(renderedFrame, 0, 0);
+                DrawPauseIndicator(g);
                 return;
             }
             Color foreground = lightTaskbar ? Color.FromArgb(28, 34, 45) : Color.White;
@@ -267,6 +285,7 @@ namespace WinTicker.Native
                     : String.Empty;
                 LaunchSettings(arguments);
             }
+            else if (e.Button == MouseButtons.Right) ShowTickerMenu(e.Location);
         }
 
         protected override void OnMouseEnter(EventArgs e)
@@ -384,18 +403,18 @@ namespace WinTicker.Native
 
                 QuoteState nextQuote = result.Quote;
                 string theme = result.LightTaskbar ? "light" : "dark";
+                string gridManifestPath = Path.Combine(frameDirectory, "winticker-grid-" + theme + ".txt");
+                result.GridMetrics = GridMetrics.Load(gridManifestPath, request.Width, request.Height);
+                string nextBackgroundPath = Path.Combine(frameDirectory, "winticker-grid-" + theme + ".png");
+                result.MatrixBackground = LoadChangedBitmap(nextBackgroundPath, request.MatrixBackgroundPath,
+                    request.MatrixBackgroundWriteTime, request.Width, request.Height, false, out result.MatrixBackgroundWriteTime);
+                if (result.MatrixBackground != null) result.MatrixBackgroundPath = nextBackgroundPath;
                 if (nextQuote.DisplayMode == "tape")
                 {
-                    string gridManifestPath = Path.Combine(frameDirectory, "winticker-grid-" + theme + ".txt");
-                    result.GridMetrics = GridMetrics.Load(gridManifestPath, request.Width, request.Height);
                     string nextTapePath = Path.Combine(frameDirectory, "winticker-tape-" + theme + ".png");
                     result.TapeStrip = LoadChangedBitmap(nextTapePath, request.TapeStripPath,
                         request.TapeStripWriteTime, request.Width, request.Height, true, out result.TapeStripWriteTime);
                     if (result.TapeStrip != null) result.TapeStripPath = nextTapePath;
-                    string nextBackgroundPath = Path.Combine(frameDirectory, "winticker-grid-" + theme + ".png");
-                    result.MatrixBackground = LoadChangedBitmap(nextBackgroundPath, request.MatrixBackgroundPath,
-                        request.MatrixBackgroundWriteTime, request.Width, request.Height, false, out result.MatrixBackgroundWriteTime);
-                    if (result.MatrixBackground != null) result.MatrixBackgroundPath = nextBackgroundPath;
                 }
 
                 if (nextQuote.AlertActive || !(request.Hovered && nextQuote.PauseOnHover))
@@ -452,7 +471,7 @@ namespace WinTicker.Native
 
             if (result.MatrixBackground != null)
             {
-                if (quote.DisplayMode == "tape" && result.MatrixBackground.Width == ClientSize.Width
+                if (result.MatrixBackground.Width == ClientSize.Width
                     && result.MatrixBackground.Height == ClientSize.Height && gridMetrics != null)
                 {
                     Bitmap previous = matrixBackground;
@@ -526,6 +545,42 @@ namespace WinTicker.Native
             Invalidate();
         }
 
+        private void AdvancePauseBlink()
+        {
+            bool next = quote.UpdatesPaused && ((Environment.TickCount & Int32.MaxValue) / 450) % 2 == 0;
+            if (next == pauseBlinkOn) return;
+            pauseBlinkOn = next;
+            Invalidate();
+        }
+
+        private int PauseAreaWidth()
+        {
+            return quote.UpdatesPaused && gridMetrics != null && gridMetrics.MatchesSurface(ClientSize.Width, ClientSize.Height)
+                ? Math.Min(ClientSize.Width, 13 * gridMetrics.Pitch)
+                : 0;
+        }
+
+        private void DrawPauseIndicator(Graphics graphics)
+        {
+            if (!quote.UpdatesPaused || !pauseBlinkOn || gridMetrics == null
+                || !gridMetrics.MatchesSurface(ClientSize.Width, ClientSize.Height)) return;
+            int startColumn = 3;
+            int startRow = Math.Max(0, (gridMetrics.Rows - 7) / 2);
+            using (Brush brush = new SolidBrush(Color.White))
+            {
+                for (int row = 0; row < 7; row += 1)
+                {
+                    for (int column = 0; column < 7; column += 1)
+                    {
+                        if (column == 3) continue;
+                        int x = gridMetrics.OriginX + gridMetrics.DotOffsetX + (startColumn + column) * gridMetrics.Pitch;
+                        int y = gridMetrics.OriginY + gridMetrics.DotOffsetY + (startRow + row) * gridMetrics.Pitch;
+                        graphics.FillRectangle(brush, x, y, gridMetrics.DotSize, gridMetrics.DotSize);
+                    }
+                }
+            }
+        }
+
         private void DrawTape(Graphics graphics)
         {
             if (tapeStrip == null || tapeStrip.Width <= 0 || gridMetrics == null) return;
@@ -536,7 +591,7 @@ namespace WinTicker.Native
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
             graphics.SmoothingMode = SmoothingMode.None;
-            int destinationX = 0;
+            int destinationX = PauseAreaWidth();
             int sourceX = offset;
             while (destinationX < ClientSize.Width)
             {
@@ -592,6 +647,49 @@ namespace WinTicker.Native
                 }
             }
             catch { }
+        }
+
+        private void ShowTickerMenu(Point location)
+        {
+            MenuState state = MenuState.Load(menuStatePath, quote);
+            ContextMenuStrip menu = new ContextMenuStrip();
+
+            ToolStripMenuItem settingsItem = new ToolStripMenuItem("Open settings");
+            settingsItem.Click += delegate { LaunchSettings(); };
+            menu.Items.Add(settingsItem);
+
+            ToolStripMenuItem modes = new ToolStripMenuItem("Display mode");
+            ToolStripMenuItem rotate = new ToolStripMenuItem("Rotate cards") { Checked = state.DisplayMode == "rotate", Enabled = !state.UseAppBar };
+            rotate.Click += delegate { LaunchSettings("--set-display-mode=rotate"); };
+            ToolStripMenuItem tape = new ToolStripMenuItem("Continuous tape") { Checked = state.DisplayMode == "tape" };
+            tape.Click += delegate { LaunchSettings("--set-display-mode=tape"); };
+            modes.DropDownItems.Add(rotate);
+            modes.DropDownItems.Add(tape);
+            menu.Items.Add(modes);
+
+            ToolStripMenuItem symbols = new ToolStripMenuItem("Symbols");
+            foreach (MenuSymbol item in state.Symbols)
+            {
+                string symbol = item.Symbol;
+                bool visible = item.Visible;
+                ToolStripMenuItem symbolItem = new ToolStripMenuItem(symbol) { Checked = visible, CheckOnClick = false };
+                symbolItem.Click += delegate { LaunchSettings("--set-symbol-visibility=" + symbol + ":" + (visible ? "0" : "1")); };
+                symbols.DropDownItems.Add(symbolItem);
+            }
+            if (symbols.DropDownItems.Count == 0) symbols.Enabled = false;
+            menu.Items.Add(symbols);
+            menu.Items.Add(new ToolStripSeparator());
+
+            ToolStripMenuItem pause = new ToolStripMenuItem(state.Paused ? "Resume updates" : "Pause updates");
+            pause.Click += delegate { LaunchSettings("--set-updates-paused=" + (state.Paused ? "0" : "1")); };
+            menu.Items.Add(pause);
+            menu.Items.Add(new ToolStripSeparator());
+
+            ToolStripMenuItem quit = new ToolStripMenuItem("Quit WinTicker");
+            quit.Click += delegate { LaunchSettings("--quit"); };
+            menu.Items.Add(quit);
+            menu.Closed += delegate { menu.Dispose(); };
+            menu.Show(this, location);
         }
 
         public int SetSite(object pUnkSite)
@@ -748,15 +846,19 @@ namespace WinTicker.Native
             internal int RemainderX;
             internal int RemainderY;
 
-            internal bool Matches(int width, int height, int stripWidth)
+            internal bool MatchesSurface(int width, int height)
             {
                 return Width == width && Height == height && Pitch > 0 && DotSize > 0 && DotSize <= Pitch
                     && OriginX >= 0 && OriginY >= 0 && DotOffsetX >= 0 && DotOffsetX < Pitch
                     && DotOffsetY >= 0 && DotOffsetY < Pitch && Columns >= 0 && Rows >= 0
                     && RemainderX >= 0 && RemainderX < Pitch && RemainderY >= 0 && RemainderY < Pitch
                     && OriginX + Columns * Pitch + RemainderX == Width
-                    && OriginY + Rows * Pitch + RemainderY == Height
-                    && stripWidth > 0 && stripWidth % Pitch == 0;
+                    && OriginY + Rows * Pitch + RemainderY == Height;
+            }
+
+            internal bool Matches(int width, int height, int stripWidth)
+            {
+                return MatchesSurface(width, height) && stripWidth > 0 && stripWidth % Pitch == 0;
             }
 
             internal static GridMetrics Load(string path, int expectedWidth, int expectedHeight)
@@ -781,6 +883,48 @@ namespace WinTicker.Native
             }
         }
 
+        private sealed class MenuSymbol
+        {
+            internal string Symbol;
+            internal bool Visible;
+        }
+
+        private sealed class MenuState
+        {
+            internal bool Paused;
+            internal bool UseAppBar;
+            internal string DisplayMode;
+            internal readonly System.Collections.Generic.List<MenuSymbol> Symbols = new System.Collections.Generic.List<MenuSymbol>();
+
+            internal static MenuState Load(string path, QuoteState fallback)
+            {
+                MenuState result = new MenuState {
+                    Paused = fallback.UpdatesPaused,
+                    UseAppBar = false,
+                    DisplayMode = fallback.DisplayMode
+                };
+                try
+                {
+                    if (!File.Exists(path)) return result;
+                    string[] lines = File.ReadAllLines(path);
+                    if (lines.Length == 0) return result;
+                    string[] header = lines[0].Split('\t');
+                    if (header.Length < 4 || header[0] != "1") return result;
+                    result.Paused = header[1] == "1";
+                    result.UseAppBar = header[2] == "1";
+                    result.DisplayMode = header[3] == "tape" ? "tape" : "rotate";
+                    for (int index = 1; index < lines.Length; index += 1)
+                    {
+                        string[] parts = lines[index].Split('\t');
+                        if (parts.Length != 2 || String.IsNullOrWhiteSpace(parts[0])) continue;
+                        result.Symbols.Add(new MenuSymbol { Symbol = parts[0], Visible = parts[1] == "1" });
+                    }
+                }
+                catch { }
+                return result;
+            }
+        }
+
         private sealed class QuoteState
         {
             internal string Symbol;
@@ -795,7 +939,8 @@ namespace WinTicker.Native
             internal string Brightness;
             internal string AlertId;
             internal bool AlertActive;
-            internal string ToolTip { get { return String.IsNullOrWhiteSpace(Error) ? Symbol + " " + Price + " " + Percent + (String.IsNullOrWhiteSpace(Session) ? "" : " · " + Session) : Symbol + " — " + Error; } }
+            internal bool UpdatesPaused;
+            internal string ToolTip { get { return (UpdatesPaused ? "Updates paused · " : "") + (String.IsNullOrWhiteSpace(Error) ? Symbol + " " + Price + " " + Percent + (String.IsNullOrWhiteSpace(Session) ? "" : " · " + Session) : Symbol + " — " + Error); } }
 
             internal static QuoteState Loading()
             {
@@ -818,7 +963,8 @@ namespace WinTicker.Native
                     MotionSpeed = parts.Length > 16 ? parts[16] : "classic",
                     Brightness = parts.Length > 17 ? parts[17] : "standard",
                     AlertId = parts.Length > 18 ? parts[18] : String.Empty,
-                    AlertActive = parts.Length > 19 && parts[19] == "1"
+                    AlertActive = parts.Length > 19 && parts[19] == "1",
+                    UpdatesPaused = parts.Length > 20 && parts[20] == "1"
                 };
             }
         }
