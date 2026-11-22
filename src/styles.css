@@ -253,6 +253,7 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .provider-badge { padding: 5px 8px; border-radius: 11px; background: var(--surface-3); color: var(--muted); font-size: 9px; font-weight: 750; white-space: nowrap; }
 .provider-badge.live { background: color-mix(in srgb, var(--mint) 16%, var(--surface-3)); color: var(--mint); }
 .provider-credentials label { display: grid; gap: 6px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
+.provider-credentials label.wide { grid-column: 1 / -1; }
 .provider-credentials input { width: 100%; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; outline: none; background: var(--input); color: var(--text); font: 12px "Segoe UI", sans-serif; }
 .provider-credentials input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent); }
 .provider-credentials > p { grid-column: 1 / -1; margin: 0; line-height: 1.45; }

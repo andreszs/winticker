@@ -20,9 +20,11 @@ const elements = {
   themeToggleButton: document.querySelector("#themeToggleButton"), refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
   saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
-  dataProvider: document.querySelector("#dataProvider"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  dataProvider: document.querySelector("#dataProvider"), providerDescription: document.querySelector("#providerDescription"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
   alpacaCredentials: document.querySelector("#alpacaCredentials"), alpacaCredentialStatus: document.querySelector("#alpacaCredentialStatus"), alpacaStreamStatus: document.querySelector("#alpacaStreamStatus"),
   alpacaKeyId: document.querySelector("#alpacaKeyId"), alpacaSecretKey: document.querySelector("#alpacaSecretKey"), alpacaConnectButton: document.querySelector("#alpacaConnectButton"), alpacaClearButton: document.querySelector("#alpacaClearButton"),
+  finnhubCredentials: document.querySelector("#finnhubCredentials"), finnhubCredentialStatus: document.querySelector("#finnhubCredentialStatus"), finnhubStreamStatus: document.querySelector("#finnhubStreamStatus"),
+  finnhubApiKey: document.querySelector("#finnhubApiKey"), finnhubConnectButton: document.querySelector("#finnhubConnectButton"), finnhubClearButton: document.querySelector("#finnhubClearButton"),
   theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"),
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
@@ -128,7 +130,8 @@ function setDirty(dirty = true) {
 function setSettingsBusy(busy) {
   state.settingsSaving = busy;
   settingsControls.forEach((control) => { control.disabled = busy; });
-  [elements.alpacaKeyId, elements.alpacaSecretKey, elements.alpacaConnectButton, elements.alpacaClearButton].forEach((control) => { control.disabled = busy; });
+  [elements.alpacaKeyId, elements.alpacaSecretKey, elements.alpacaConnectButton, elements.alpacaClearButton,
+    elements.finnhubApiKey, elements.finnhubConnectButton, elements.finnhubClearButton].forEach((control) => { control.disabled = busy; });
   elements.settingsCloseButton.disabled = busy;
   elements.themeToggleButton.disabled = busy || !state.settings;
   if (!busy) updateSettingsAvailability();
@@ -137,12 +140,21 @@ function setSettingsBusy(busy) {
 function updateSettingsAvailability() {
   const tape = elements.displayMode.value === "tape";
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
-  elements.alpacaCredentials.hidden = elements.dataProvider.value !== "alpaca";
-  const alpaca = elements.dataProvider.value === "alpaca";
-  elements.refreshSettingTitle.textContent = alpaca ? "REST safety refresh" : "Refresh quotes";
-  elements.refreshSettingDescription.textContent = alpaca
+  const provider = elements.dataProvider.value;
+  const streaming = provider === "alpaca" || provider === "finnhub";
+  elements.alpacaCredentials.hidden = provider !== "alpaca";
+  elements.finnhubCredentials.hidden = provider !== "finnhub";
+  elements.providerDescription.textContent = ({
+    yahoo: "Global Yahoo Finance quotes without an API key.",
+    alpaca: "Alpaca Free streams US stocks and ETFs from IEX.",
+    finnhub: "Finnhub Stock combines REST quotes with a live trade stream.",
+  })[provider] || "Choose the source used for live quotes.";
+  elements.refreshSettingTitle.textContent = streaming ? "REST safety refresh" : "Refresh quotes";
+  elements.refreshSettingDescription.textContent = provider === "alpaca"
     ? "Streaming stays live; this interval reloads a complete IEX snapshot as a safety check."
-    : "Choose how often WinTicker requests fresh market data.";
+    : provider === "finnhub"
+      ? "Streaming stays live; this interval reloads current REST quotes as a safety check."
+      : "Choose how often WinTicker requests fresh market data.";
 }
 
 function updateRefreshWarnings() {
@@ -508,6 +520,12 @@ function renderSettings() {
   elements.alpacaStreamStatus.classList.toggle("live", alpaca.streamState === "live");
   elements.alpacaKeyId.value = ""; elements.alpacaSecretKey.value = "";
   elements.alpacaClearButton.hidden = !alpaca.configured;
+  const finnhub = state.providerCredentials?.finnhub || {};
+  elements.finnhubCredentialStatus.textContent = finnhub.configured ? `Encrypted key ${finnhub.keyHint}` : "Not configured";
+  elements.finnhubStreamStatus.textContent = finnhub.streamState === "live" ? "Live stream" : finnhub.streamState === "connecting" ? "Connecting…" : "REST fallback";
+  elements.finnhubStreamStatus.classList.toggle("live", finnhub.streamState === "live");
+  elements.finnhubApiKey.value = "";
+  elements.finnhubClearButton.hidden = !finnhub.configured;
   updateSettingsAvailability(); applyTheme(state.settings.theme); renderThemeToggle(state.settings.theme);
   updateRefreshWarnings();
 }
@@ -547,6 +565,30 @@ async function clearAlpacaCredentials() {
   finally { setSettingsBusy(false); }
 }
 
+async function saveFinnhubApiKey() {
+  if (state.settingsSaving) return;
+  const apiKey = elements.finnhubApiKey.value.trim();
+  if (!apiKey) return showToast("Enter the Finnhub API key.", "error");
+  setSettingsBusy(true); elements.finnhubConnectButton.textContent = "Verifying…";
+  try {
+    applySnapshot(await window.winTicker.saveFinnhubApiKey(apiKey), true);
+    showToast("Finnhub API key verified and encrypted.");
+  } catch (error) {
+    showToast(error.message || String(error), "error");
+  } finally {
+    elements.finnhubApiKey.value = "";
+    elements.finnhubConnectButton.textContent = "Verify and save"; setSettingsBusy(false);
+  }
+}
+
+async function clearFinnhubApiKey() {
+  if (state.settingsSaving || !confirm("Remove the encrypted Finnhub API key from this computer?")) return;
+  setSettingsBusy(true);
+  try { applySnapshot(await window.winTicker.clearFinnhubApiKey(), true); showToast("Finnhub API key removed."); }
+  catch (error) { showToast(error.message || String(error), "error"); }
+  finally { setSettingsBusy(false); }
+}
+
 async function saveModalSettings() {
   if (state.settingsSaving) return; setSettingsBusy(true);
   try { applySnapshot(await window.winTicker.saveSettings(settingsPayload([...state.settings.symbols])), true); }
@@ -582,6 +624,16 @@ function renderFooterMessage(kind, message, releaseUrl = null) {
   elements.updateDownload.dataset.url = releaseUrl || "";
 }
 
+function activeProviderName() {
+  return ({ yahoo: "Yahoo Finance", alpaca: "Alpaca IEX", finnhub: "Finnhub Stock" })[state.settings?.dataProvider] || "Market data";
+}
+
+function activeProviderStreams() {
+  const provider = state.settings?.dataProvider;
+  return (provider === "alpaca" || provider === "finnhub")
+    && state.providerCredentials?.[provider]?.streamState === "live";
+}
+
 function renderRefreshTiming() {
   renderFailureCountdowns();
   if (state.updateStatus) {
@@ -597,15 +649,15 @@ function renderRefreshTiming() {
   }
   const target = Number(state.nextRefreshAt);
   if (!Number.isFinite(target)) {
-    renderFooterMessage("idle", `Market data from ${state.settings?.dataProvider === "alpaca" ? "Alpaca IEX" : "Yahoo Finance"} · ${updated}`);
+    renderFooterMessage("idle", `Market data from ${activeProviderName()} · ${updated}`);
     return;
   }
   const totalSeconds = Math.max(0, Math.ceil((target - Date.now()) / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = String(totalSeconds % 60).padStart(2, "0");
-  const source = state.settings?.dataProvider === "alpaca" ? "Alpaca IEX" : "Yahoo Finance";
-  const live = state.settings?.dataProvider === "alpaca" && state.providerCredentials?.alpaca?.streamState === "live" ? " · Streaming live" : "";
-  const nextRefreshLabel = state.settings?.dataProvider === "alpaca" ? "Next REST snapshot" : "Next refresh";
+  const source = activeProviderName();
+  const live = activeProviderStreams() ? " · Streaming live" : "";
+  const nextRefreshLabel = ["alpaca", "finnhub"].includes(state.settings?.dataProvider) ? "Next REST snapshot" : "Next refresh";
   renderFooterMessage("idle", `Market data from ${source}${live} · ${updated} · ${nextRefreshLabel} in ${minutes}:${seconds}`);
 }
 
@@ -709,6 +761,9 @@ function bindSavedToggle(control) { control.addEventListener("click", () => { co
 elements.alpacaConnectButton.addEventListener("click", () => void saveAlpacaCredentials());
 elements.alpacaClearButton.addEventListener("click", () => void clearAlpacaCredentials());
 elements.alpacaSecretKey.addEventListener("keydown", (event) => { if (event.key === "Enter") void saveAlpacaCredentials(); });
+elements.finnhubConnectButton.addEventListener("click", () => void saveFinnhubApiKey());
+elements.finnhubClearButton.addEventListener("click", () => void clearFinnhubApiKey());
+elements.finnhubApiKey.addEventListener("keydown", (event) => { if (event.key === "Enter") void saveFinnhubApiKey(); });
 
 elements.refreshButton.addEventListener("click", async () => {
   state.refreshing = true; renderStatus();

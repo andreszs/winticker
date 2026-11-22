@@ -10,7 +10,7 @@ const sample = {
       { symbol: "AMZN", name: "Amazon.com, Inc.", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
       { symbol: "GOOGL", name: "Alphabet Inc.", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
     ],
-    dataProvider: "alpaca",
+    dataProvider: "finnhub",
     rotationSeconds: 5,
     refreshMinutes: 5,
     launchAtLogin: false,
@@ -35,7 +35,10 @@ const sample = {
     { symbol: "GOOGL", price: 277.95, changePercent: 1.94, currency: "USD" },
   ],
   alerts: [],
-  providerCredentials: { alpaca: { configured: false, keyHint: null, streamState: "disconnected" } },
+  providerCredentials: {
+    alpaca: { configured: false, keyHint: null, streamState: "disconnected" },
+    finnhub: { configured: false, keyHint: null, streamState: "disconnected" },
+  },
   refreshing: false,
   lastUpdated: new Date().toISOString(),
 };
@@ -62,6 +65,8 @@ contextBridge.exposeInMainWorld("winTicker", {
   },
   saveAlpacaCredentials: async () => sample,
   clearAlpacaCredentials: async () => sample,
+  saveFinnhubApiKey: async () => sample,
+  clearFinnhubApiKey: async () => sample,
   refreshQuotes: async () => sample,
   searchInstruments: async (query = "") => {
     const term = String(query).trim().toLowerCase();

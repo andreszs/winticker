@@ -15,3 +15,9 @@ test("keeps transient and authentication failures retryable", () => {
   assert.equal(classifyProviderFailure("alpaca", { status: 500, error: "Server error" }).permanent, false);
   assert.equal(classifyProviderFailure("yahoo", { status: 400, error: "Bad Request" }).permanent, false);
 });
+
+test("treats empty Finnhub quotes as unsupported without retrying", () => {
+  const result = classifyProviderFailure("finnhub", { error: "No Finnhub quote data returned for 0700.HK." });
+  assert.equal(result.permanent, true);
+  assert.equal(result.message, "Not supported by Finnhub.");
+});

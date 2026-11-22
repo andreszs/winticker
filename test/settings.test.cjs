@@ -26,6 +26,7 @@ test("rejects unsupported intervals and themes", () => {
 
 test("accepts Alpaca as a data provider and rejects unknown providers", () => {
   assert.equal(normalizeSettings({ dataProvider: "alpaca" }).dataProvider, "alpaca");
+  assert.equal(normalizeSettings({ dataProvider: "finnhub" }).dataProvider, "finnhub");
   assert.equal(normalizeSettings({ dataProvider: "unknown" }).dataProvider, "yahoo");
 });
 

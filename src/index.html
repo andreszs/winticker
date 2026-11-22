@@ -155,11 +155,27 @@
         <div class="settings-list">
           <div class="settings-section">MARKET DATA</div>
           <div class="setting-row">
-            <div class="setting-copy"><strong>Data provider</strong><span>Alpaca Free streams US stocks and ETFs from IEX.</span></div>
+            <div class="setting-copy"><strong>Data provider</strong><span id="providerDescription">Choose the source used for live quotes.</span></div>
             <select id="dataProvider" aria-label="Market data provider">
               <option value="yahoo">Yahoo Finance · no key</option>
               <option value="alpaca">Alpaca · free IEX</option>
+              <option value="finnhub">Finnhub Stock · API key</option>
             </select>
+          </div>
+          <div class="provider-credentials" id="finnhubCredentials" hidden>
+            <div class="provider-heading">
+              <div><strong>Finnhub credentials</strong><span id="finnhubCredentialStatus">Not configured</span></div>
+              <span class="provider-badge" id="finnhubStreamStatus">REST fallback</span>
+            </div>
+            <label class="wide">
+              <span>API Key</span>
+              <input id="finnhubApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Finnhub API key">
+            </label>
+            <p>Stored locally with Windows encryption. WinTicker uses Finnhub REST quotes and its trade WebSocket; no webhook URL is required.</p>
+            <div class="provider-actions">
+              <button class="button secondary" id="finnhubClearButton" type="button">Remove key</button>
+              <button class="button primary" id="finnhubConnectButton" type="button">Verify and save</button>
+            </div>
           </div>
           <div class="provider-credentials" id="alpacaCredentials" hidden>
             <div class="provider-heading">

@@ -22,6 +22,12 @@ const {
   verifyAlpacaCredentials,
 } = require("../lib/alpaca-service.cjs");
 const {
+  FINNHUB_STREAM_ENDPOINT,
+  applyFinnhubTrade,
+  fetchFinnhubQuotes,
+  verifyFinnhubApiKey,
+} = require("../lib/finnhub-service.cjs");
+const {
   fetchInstrumentDetails,
   inferInstrumentMetadata,
   searchYahooInstruments,
@@ -86,6 +92,11 @@ let alpacaReconnectTimer = null;
 let alpacaPublishTimer = null;
 let alpacaStreamState = "disconnected";
 let cachedAlpacaCredentials = null;
+let finnhubSocket = null;
+let finnhubReconnectTimer = null;
+let finnhubPublishTimer = null;
+let finnhubStreamState = "disconnected";
+let cachedFinnhubApiKey = null;
 let pendingFrame = null;
 let frameWorkerRunning = false;
 let tapeRenderSignature = null;
@@ -139,19 +150,42 @@ async function decryptCredential(value) {
 }
 
 function loadProviderCredentials(provider = settings.dataProvider) {
-  return provider === "alpaca" ? cachedAlpacaCredentials : null;
+  if (provider === "alpaca") return cachedAlpacaCredentials;
+  if (provider === "finnhub") return cachedFinnhubApiKey ? { apiKey: cachedFinnhubApiKey } : null;
+  return null;
+}
+
+function readCredentialStore() {
+  try {
+    return JSON.parse(fs.readFileSync(credentialsPath(), "utf8"));
+  } catch {
+    return { version: 1 };
+  }
+}
+
+function writeCredentialStore(payload) {
+  const hasCredentials = Boolean(payload?.alpaca || payload?.finnhub);
+  if (!hasCredentials) {
+    try { fs.unlinkSync(credentialsPath()); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+    return;
+  }
+  fs.mkdirSync(path.dirname(credentialsPath()), { recursive: true });
+  writeFrameFile(credentialsPath(), Buffer.from(`${JSON.stringify({ ...payload, version: 1 }, null, 2)}\n`, "utf8"));
 }
 
 async function restoreProviderCredentials() {
   try {
-    const stored = JSON.parse(fs.readFileSync(credentialsPath(), "utf8"));
-    const [keyId, secretKey] = await Promise.all([
+    const stored = readCredentialStore();
+    const [keyId, secretKey, finnhubApiKey] = await Promise.all([
       decryptCredential(stored?.alpaca?.keyId),
       decryptCredential(stored?.alpaca?.secretKey),
+      decryptCredential(stored?.finnhub?.apiKey),
     ]);
     cachedAlpacaCredentials = keyId && secretKey ? { keyId, secretKey } : null;
+    cachedFinnhubApiKey = finnhubApiKey || null;
   } catch {
     cachedAlpacaCredentials = null;
+    cachedFinnhubApiKey = null;
   }
 }
 
@@ -163,6 +197,11 @@ function providerCredentialSummary() {
       keyHint: alpaca ? `${alpaca.keyId.slice(0, 4)}…${alpaca.keyId.slice(-4)}` : null,
       streamState: alpacaStreamState,
     },
+    finnhub: {
+      configured: Boolean(cachedFinnhubApiKey),
+      keyHint: cachedFinnhubApiKey ? `${cachedFinnhubApiKey.slice(0, 4)}…${cachedFinnhubApiKey.slice(-4)}` : null,
+      streamState: finnhubStreamState,
+    },
   };
 }
 
@@ -171,25 +210,31 @@ async function persistAlpacaCredentials(credentials) {
     encryptCredential(credentials.keyId),
     encryptCredential(credentials.secretKey),
   ]);
-  const payload = {
-    version: 1,
-    alpaca: {
-      keyId,
-      secretKey,
-    },
-  };
-  fs.mkdirSync(path.dirname(credentialsPath()), { recursive: true });
-  writeFrameFile(credentialsPath(), Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, "utf8"));
+  const payload = readCredentialStore();
+  payload.alpaca = { keyId, secretKey };
+  writeCredentialStore(payload);
   cachedAlpacaCredentials = { ...credentials };
 }
 
 function clearAlpacaCredentials() {
   cachedAlpacaCredentials = null;
-  try {
-    fs.unlinkSync(credentialsPath());
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-  }
+  const payload = readCredentialStore();
+  delete payload.alpaca;
+  writeCredentialStore(payload);
+}
+
+async function persistFinnhubApiKey(apiKey) {
+  const payload = readCredentialStore();
+  payload.finnhub = { apiKey: await encryptCredential(apiKey) };
+  writeCredentialStore(payload);
+  cachedFinnhubApiKey = apiKey;
+}
+
+function clearFinnhubApiKey() {
+  cachedFinnhubApiKey = null;
+  const payload = readCredentialStore();
+  delete payload.finnhub;
+  writeCredentialStore(payload);
 }
 
 function loadSettings() {
@@ -837,15 +882,114 @@ function startAlpacaStream() {
   });
 }
 
+function stopFinnhubStream() {
+  if (finnhubReconnectTimer) clearTimeout(finnhubReconnectTimer);
+  if (finnhubPublishTimer) clearTimeout(finnhubPublishTimer);
+  finnhubReconnectTimer = null;
+  finnhubPublishTimer = null;
+  const socket = finnhubSocket;
+  finnhubSocket = null;
+  finnhubStreamState = "disconnected";
+  try { socket?.close(); } catch { /* Already closed. */ }
+}
+
+function publishFinnhubStreamUpdate() {
+  finnhubPublishTimer = null;
+  lastUpdated = new Date().toISOString();
+  animation.pulseUntil = Date.now() + 900;
+  updateTray();
+  const data = snapshot();
+  send("quotes:updated", data);
+  send("status:updated", { refreshing: false, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
+}
+
+function scheduleFinnhubStreamPublish() {
+  if (!finnhubPublishTimer) finnhubPublishTimer = setTimeout(publishFinnhubStreamUpdate, 500);
+}
+
+function scheduleFinnhubReconnect() {
+  if (settings.dataProvider !== "finnhub" || finnhubReconnectTimer || quitting) return;
+  finnhubReconnectTimer = setTimeout(() => {
+    finnhubReconnectTimer = null;
+    startFinnhubStream();
+  }, 5_000);
+}
+
+function startFinnhubStream() {
+  if (settings.dataProvider !== "finnhub" || finnhubSocket) return;
+  const credentials = loadProviderCredentials("finnhub");
+  const symbols = settings.symbols.filter((symbol) => quotes.has(symbol));
+  if (!credentials?.apiKey || !symbols.length || typeof WebSocket !== "function") return;
+
+  finnhubStreamState = "connecting";
+  const url = new URL(FINNHUB_STREAM_ENDPOINT);
+  url.searchParams.set("token", credentials.apiKey);
+  const socket = new WebSocket(url.toString());
+  finnhubSocket = socket;
+  socket.addEventListener("open", () => {
+    if (socket !== finnhubSocket) return;
+    for (const symbol of symbols) socket.send(JSON.stringify({ type: "subscribe", symbol }));
+    finnhubStreamState = "live";
+    send("quotes:updated", snapshot());
+  });
+  socket.addEventListener("message", (message) => {
+    if (socket !== finnhubSocket) return;
+    let event;
+    try { event = JSON.parse(String(message.data || "{}")); } catch { return; }
+    if (event?.type === "error") {
+      finnhubStreamState = "error";
+      send("quotes:updated", snapshot());
+      return;
+    }
+    if (event?.type !== "trade" || !Array.isArray(event.data)) return;
+    for (const trade of event.data) {
+      const symbol = String(trade?.s || "").toUpperCase();
+      if (!symbol || !quotes.has(symbol)) continue;
+      const updated = applyFinnhubTrade(quotes.get(symbol), trade);
+      if (!updated) continue;
+      quotes.set(symbol, updated);
+      quoteErrors.delete(symbol);
+      const evaluated = evaluateAlerts(alerts, updated, new Date());
+      alerts = evaluated.alerts;
+      applyAlertEvents(evaluated.events);
+      scheduleFinnhubStreamPublish();
+    }
+  });
+  socket.addEventListener("error", () => {
+    if (socket === finnhubSocket) finnhubStreamState = "error";
+  });
+  socket.addEventListener("close", () => {
+    if (socket !== finnhubSocket) return;
+    finnhubSocket = null;
+    finnhubStreamState = "disconnected";
+    send("quotes:updated", snapshot());
+    scheduleFinnhubReconnect();
+  });
+}
+
+function stopProviderStreams() {
+  stopAlpacaStream();
+  stopFinnhubStream();
+}
+
+function startProviderStream() {
+  if (settings.dataProvider === "alpaca") startAlpacaStream();
+  else if (settings.dataProvider === "finnhub") startFinnhubStream();
+}
+
 async function fetchProviderQuotes(symbols, options = {}) {
   if (settings.dataProvider === "alpaca") {
     return fetchAlpacaSnapshots(symbols, loadProviderCredentials("alpaca"), options);
+  }
+  if (settings.dataProvider === "finnhub") {
+    const metadata = Object.fromEntries((settings.instruments || []).map((item) => [item.symbol, item]));
+    return fetchFinnhubQuotes(symbols, loadProviderCredentials("finnhub")?.apiKey, { ...options, metadata });
   }
   return fetchQuotes(symbols, options);
 }
 
 function nextProviderRefreshAt(quote, options = {}) {
-  if (settings.dataProvider === "alpaca") {
+  if (settings.dataProvider === "alpaca" || settings.dataProvider === "finnhub") {
     return Number(options.now ?? Date.now()) + Math.max(1, Number(options.refreshMinutes || settings.refreshMinutes)) * 60_000;
   }
   return nextMarketRefreshAt(quote, options);
@@ -911,7 +1055,7 @@ async function refreshQuotes(options = {}) {
     if (successful) lastUpdated = new Date().toISOString();
     if (priceChanged) animation.pulseUntil = Date.now() + 900;
     applyAlertEvents(alertEvents);
-    if (settings.dataProvider === "alpaca") startAlpacaStream();
+    startProviderStream();
   } catch (error) {
     for (const symbol of dueSymbols) {
       const failureCount = (quoteFailureCounts.get(symbol) || 0) + 1;
@@ -1120,6 +1264,37 @@ function registerIpc() {
     send("quotes:updated", data);
     return data;
   });
+  ipcMain.handle("credentials:save-finnhub", async (_event, input = {}) => {
+    const apiKey = String(input.apiKey || "").trim();
+    if (apiKey.length < 12) throw new Error("Enter the complete Finnhub API key.");
+    await verifyFinnhubApiKey(apiKey);
+    await persistFinnhubApiKey(apiKey);
+    if (settings.dataProvider === "finnhub") {
+      stopFinnhubStream();
+      quotes.clear();
+      quoteErrors.clear();
+      nextQuoteRefreshAt.clear();
+      quoteFailureCounts.clear();
+      await refreshQuotes({ force: true });
+    }
+    return snapshot();
+  });
+  ipcMain.handle("credentials:clear-finnhub", () => {
+    stopFinnhubStream();
+    clearFinnhubApiKey();
+    if (settings.dataProvider === "finnhub") {
+      quotes.clear();
+      nextQuoteRefreshAt.clear();
+      quoteFailureCounts.clear();
+      for (const symbol of settings.symbols) {
+        quoteErrors.set(symbol, { message: "Finnhub API key is not configured.", status: null, retryAt: null, failureCount: 0 });
+      }
+      updateTray();
+    }
+    const data = snapshot();
+    send("quotes:updated", data);
+    return data;
+  });
   ipcMain.handle("alerts:save", (_event, input = {}) => {
     const symbol = String(input.symbol || "").trim().toUpperCase();
     if (!settings.symbols.includes(symbol)) throw new Error("Save this instrument in the watchlist before creating an alert.");
@@ -1199,7 +1374,7 @@ function registerIpc() {
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
     settings = next;
-    if (providerChanged || (symbolsChanged && settings.dataProvider === "alpaca")) stopAlpacaStream();
+    if (providerChanged || (symbolsChanged && ["alpaca", "finnhub"].includes(settings.dataProvider))) stopProviderStreams();
     if (providerChanged) {
       quotes.clear();
       quoteErrors.clear();
@@ -1254,7 +1429,7 @@ app.on("second-instance", (_event, commandLine) => {
   if (alertId) acknowledgeAlert(alertId);
   else if (!shouldStartHidden(commandLine)) showWindow();
 });
-app.on("before-quit", () => { quitting = true; stopAlpacaStream(); });
+app.on("before-quit", () => { quitting = true; stopProviderStreams(); });
 app.on("window-all-closed", () => {
   // WinTicker keeps running in the Windows taskbar and notification area.
 });
