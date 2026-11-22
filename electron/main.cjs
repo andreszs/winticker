@@ -57,6 +57,7 @@ const {
 } = require("../lib/price-alerts.cjs");
 const { checkForUpdates } = require("./update-service.cjs");
 const { nextCadenceAt, retryDelayMs } = require("../lib/retry-policy.cjs");
+const { editContextMenuTemplate } = require("../lib/edit-context-menu.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
 const WINDOWS_APP_ID = "net.argim.winticker";
@@ -1192,6 +1193,10 @@ function createWindow(showOnReady = true) {
   });
   mainWindow.removeMenu();
   mainWindow.loadFile(path.join(__dirname, "..", "src", "index.html"));
+  mainWindow.webContents.on("context-menu", (_event, parameters) => {
+    const template = editContextMenuTemplate(parameters);
+    if (template.length) Menu.buildFromTemplate(template).popup({ window: mainWindow });
+  });
   mainWindow.once("ready-to-show", () => {
     if (showOnReady) mainWindow.show();
   });
