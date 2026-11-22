@@ -139,7 +139,6 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
     POST: [".........", "...rrr...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", ".p.p.p.p.", "........."],
     POSTPOST: ["...bbb...", "..bb.....", ".bb...y..", ".bb..yyy.", ".bb...y..", "..bb.....", "...bbb..."],
     CLOSED: ["....bbb..", "...bb....", "..bb.....", "..bb.....", "..bb.....", "...bb....", "....bbb.."],
-    UNKNOWN: ["...bbb...", "..bb.bb..", ".....bb..", "....bb...", "...bb....", ".........", "...bb...."],
   };
   const icons = Object.entries(patterns).map(([state, pattern]) => {
     const icon = matrixMarketStatus({ marketState: state, instrumentType: "EQUITY" }, layout, "screen");
@@ -151,14 +150,14 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
     assert.doesNotMatch(icon, /<circle|<polygon|<path/);
     return icon;
   });
-  assert.equal(new Set(icons).size, 7);
+  assert.equal(new Set(icons).size, 6);
 });
 
 test("uses Yahoo marketState directly without deriving status from session data", () => {
   assert.equal(marketStatusState({ marketState: "REGULAR", session: "CLOSED" }), "REGULAR");
   assert.equal(marketStatusState({ marketState: "POST", session: "REGULAR" }), "POST");
-  assert.equal(marketStatusState({ session: "PRE" }), "UNKNOWN");
-  assert.equal(marketStatusState(null), "UNKNOWN");
+  assert.equal(marketStatusState({ session: "PRE" }), null);
+  assert.equal(marketStatusState(null), null);
 });
 
 test("renders the selected market indicator in rotating cards and continuous tape", () => {
@@ -336,11 +335,11 @@ test("retired companion options cannot hide the market-state indicator", () => {
   assert.match(ordinary, /data-market-state="REGULAR"/);
 });
 
-test("unknown and missing provider states still render an explicit indicator", () => {
+test("unknown and missing provider states do not invent an indicator", () => {
   const unknown = renderAnimatedDeskBandSvg({ current: { quote: { ...quote, marketState: "HALTED" }, symbol: "AAPL", metric: "1.25%" } });
   const missing = renderAnimatedDeskBandSvg({ current: { quote: null, symbol: "AAPL", metric: "—" } });
-  assert.match(unknown, /data-market-state="UNKNOWN"/);
-  assert.match(missing, /data-market-state="UNKNOWN"/);
+  assert.doesNotMatch(unknown, /market-status-indicator/);
+  assert.doesNotMatch(missing, /market-status-indicator/);
 });
 
 test("keeps matrix brightness at the standard level", () => {

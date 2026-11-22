@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   applyFinnhubTrade,
+  fetchFinnhubMarketStatus,
   fetchFinnhubQuotes,
   parseFinnhubQuote,
 } = require("../lib/finnhub-service.cjs");
@@ -56,4 +57,19 @@ test("preserves Finnhub's response message for an HTTP error", async () => {
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
   assert.equal(result.detail, "You don't have access to this resource.");
+});
+
+test("loads Finnhub's provider-reported session for an exchange", async () => {
+  let requestedUrl = "";
+  const status = await fetchFinnhubMarketStatus("US", "private-key", {
+    now: Date.parse("2026-11-21T14:00:00Z"),
+    fetchImpl: async (url, options) => {
+      requestedUrl = String(url);
+      assert.equal(options.headers["X-Finnhub-Token"], "private-key");
+      return { ok: true, json: async () => ({ exchange: "US", isOpen: true, session: "pre-market" }) };
+    },
+  });
+  assert.match(requestedUrl, /\/stock\/market-status\?exchange=US$/);
+  assert.equal(status.marketState, "PRE");
+  assert.equal(status.nextCheckAt, Date.parse("2026-11-21T14:05:00Z"));
 });

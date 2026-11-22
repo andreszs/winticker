@@ -70,7 +70,7 @@ test("offers practical refresh intervals and only warns for an aggressive watchl
 });
 
 test("explains that Alpaca Paper trading and market-data endpoints are different", () => {
-  assert.match(html, /paper-api\.alpaca\.markets\/v2/);
+  assert.match(html, /Paper endpoint supplies Alpaca's market clock/);
   assert.match(html, /data\.alpaca\.markets/);
   assert.match(html, /id="alpacaKeyId"[^>]+type="password"/);
   assert.match(html, /id="alpacaSecretKey"[^>]+type="password"/);

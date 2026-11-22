@@ -18,12 +18,14 @@ const { fetchQuotes } = require("../lib/quote-service.cjs");
 const {
   ALPACA_STREAM_ENDPOINT,
   applyAlpacaStreamEvent,
+  fetchAlpacaMarketClock,
   fetchAlpacaSnapshots,
   verifyAlpacaCredentials,
 } = require("../lib/alpaca-service.cjs");
 const {
   FINNHUB_STREAM_ENDPOINT,
   applyFinnhubTrade,
+  fetchFinnhubMarketStatus,
   fetchFinnhubQuotes,
   verifyFinnhubApiKey,
 } = require("../lib/finnhub-service.cjs");
@@ -58,6 +60,7 @@ const {
 const { checkForUpdates } = require("./update-service.cjs");
 const { nextCadenceAt, retryDelayMs } = require("../lib/retry-policy.cjs");
 const { editContextMenuTemplate } = require("../lib/edit-context-menu.cjs");
+const { failedMarketStatus } = require("../lib/provider-market-status.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
 const WINDOWS_APP_ID = "net.argim.winticker";
@@ -82,6 +85,7 @@ const quoteFailureCounts = new Map();
 let currentIndex = 0;
 let animationTimer = null;
 let refreshTimer = null;
+let marketStatusTimer = null;
 let nextAutomaticRefreshAt = null;
 const automaticRefreshStartedAt = Date.now();
 const automaticRefreshJitterMs = randomInt(0, 60_000);
@@ -98,6 +102,8 @@ let finnhubReconnectTimer = null;
 let finnhubPublishTimer = null;
 let finnhubStreamState = "disconnected";
 let cachedFinnhubApiKey = null;
+const providerMarketStatusCache = new Map();
+const providerMarketStatusPromises = new Map();
 let pendingFrame = null;
 let frameWorkerRunning = false;
 let tapeRenderSignature = null;
@@ -978,13 +984,131 @@ function startProviderStream() {
   else if (settings.dataProvider === "finnhub") startFinnhubStream();
 }
 
+async function cachedProviderMarketStatus(key, loader) {
+  const now = Date.now();
+  const cached = providerMarketStatusCache.get(key);
+  if (cached && Number(cached.nextCheckAt) > now) return cached;
+  if (providerMarketStatusPromises.has(key)) return providerMarketStatusPromises.get(key);
+  const pending = (async () => {
+    try {
+      const status = await loader(now);
+      providerMarketStatusCache.set(key, status);
+      return status;
+    } catch {
+      const unavailable = failedMarketStatus({ now });
+      providerMarketStatusCache.set(key, unavailable);
+      return unavailable;
+    } finally {
+      providerMarketStatusPromises.delete(key);
+    }
+  })();
+  providerMarketStatusPromises.set(key, pending);
+  return pending;
+}
+
+function clearProviderMarketStatus(provider = null) {
+  if (marketStatusTimer) clearTimeout(marketStatusTimer);
+  marketStatusTimer = null;
+  for (const key of [...providerMarketStatusCache.keys()]) {
+    if (!provider || key.startsWith(`${provider}:`)) providerMarketStatusCache.delete(key);
+  }
+}
+
+function finnhubExchangeCode(instrument = {}) {
+  const exchange = String(instrument.exchange || "").trim().toUpperCase();
+  if (["NASDAQ", "NMS", "NGM", "NCM", "NYSE", "NYQ", "NYSEARCA", "ASE", "AMEX", "IEX"].includes(exchange)) return "US";
+  if (["ASX", "AU"].includes(exchange)) return "AU";
+  if (["TOKYO", "JPX", "TSE", "JP"].includes(exchange)) return "JP";
+  if (["HKSE", "HKEX", "HKG", "HK"].includes(exchange)) return "HK";
+  if (["NSE", "NSI", "IN"].includes(exchange)) return "IN";
+  return null;
+}
+
+function applyProviderMarketState(results, statusForSymbol) {
+  return results.map((result) => {
+    if (!result.ok) return result;
+    const status = statusForSymbol(result.quote.symbol);
+    return { ...result, quote: { ...result.quote, marketState: status?.marketState || null, session: status?.session || null } };
+  });
+}
+
+async function providerMarketStatusResolver(symbols) {
+  if (settings.dataProvider === "alpaca") {
+    const credentials = loadProviderCredentials("alpaca");
+    if (!credentials) return () => null;
+    const status = await cachedProviderMarketStatus("alpaca:IEX", (now) => fetchAlpacaMarketClock(credentials, { now }));
+    return () => status;
+  }
+  if (settings.dataProvider === "finnhub") {
+    const apiKey = loadProviderCredentials("finnhub")?.apiKey;
+    if (!apiKey) return () => null;
+    const metadata = Object.fromEntries((settings.instruments || []).map((item) => [item.symbol, item]));
+    const exchangeBySymbol = Object.fromEntries(symbols.map((symbol) => [symbol, finnhubExchangeCode(metadata[symbol])]));
+    const exchanges = [...new Set(Object.values(exchangeBySymbol).filter(Boolean))];
+    const statuses = await Promise.all(exchanges.map(async (exchange) => [exchange, await cachedProviderMarketStatus(`finnhub:${exchange}`, (now) => fetchFinnhubMarketStatus(exchange, apiKey, { now }))]));
+    const statusByExchange = new Map(statuses);
+    return (symbol) => statusByExchange.get(exchangeBySymbol[symbol]) || null;
+  }
+  return () => null;
+}
+
+function scheduleProviderMarketStatusRefresh() {
+  if (marketStatusTimer) clearTimeout(marketStatusTimer);
+  marketStatusTimer = null;
+  if (!["alpaca", "finnhub"].includes(settings.dataProvider)) return;
+  const prefix = `${settings.dataProvider}:`;
+  const deadlines = [...providerMarketStatusCache.entries()]
+    .filter(([key]) => key.startsWith(prefix))
+    .map(([, status]) => Number(status.nextCheckAt))
+    .filter(Number.isFinite);
+  if (!deadlines.length) return;
+  const nextCheckAt = Math.min(...deadlines);
+  marketStatusTimer = setTimeout(() => {
+    marketStatusTimer = null;
+    void refreshProviderMarketStates();
+  }, Math.max(0, nextCheckAt - Date.now()));
+}
+
+async function refreshProviderMarketStates() {
+  try {
+    const statusForSymbol = await providerMarketStatusResolver([...quotes.keys()]);
+    let changed = false;
+    for (const [symbol, quote] of quotes) {
+      const status = statusForSymbol(symbol);
+      const marketState = status?.marketState || null;
+      const session = status?.session || null;
+      if (quote.marketState === marketState && quote.session === session) continue;
+      quotes.set(symbol, { ...quote, marketState, session });
+      changed = true;
+    }
+    if (changed) {
+      updateTray();
+      const data = snapshot();
+      send("quotes:updated", data);
+    }
+  } finally {
+    scheduleProviderMarketStatusRefresh();
+  }
+}
+
 async function fetchProviderQuotes(symbols, options = {}) {
   if (settings.dataProvider === "alpaca") {
-    return fetchAlpacaSnapshots(symbols, loadProviderCredentials("alpaca"), options);
+    const credentials = loadProviderCredentials("alpaca");
+    const [results, statusForSymbol] = await Promise.all([
+      fetchAlpacaSnapshots(symbols, credentials, options),
+      providerMarketStatusResolver(symbols),
+    ]);
+    scheduleProviderMarketStatusRefresh();
+    return applyProviderMarketState(results, statusForSymbol);
   }
   if (settings.dataProvider === "finnhub") {
     const metadata = Object.fromEntries((settings.instruments || []).map((item) => [item.symbol, item]));
-    return fetchFinnhubQuotes(symbols, loadProviderCredentials("finnhub")?.apiKey, { ...options, metadata });
+    const apiKey = loadProviderCredentials("finnhub")?.apiKey;
+    const results = await fetchFinnhubQuotes(symbols, apiKey, { ...options, metadata });
+    const quotedSymbols = results.filter((result) => result.ok).map((result) => result.quote.symbol);
+    const statusForSymbol = await providerMarketStatusResolver(quotedSymbols);
+    scheduleProviderMarketStatusRefresh();
+    return applyProviderMarketState(results, statusForSymbol);
   }
   return fetchQuotes(symbols, options);
 }
@@ -1244,6 +1368,7 @@ function registerIpc() {
     }
     await verifyAlpacaCredentials(credentials);
     await persistAlpacaCredentials(credentials);
+    clearProviderMarketStatus("alpaca");
     if (settings.dataProvider === "alpaca") {
       stopAlpacaStream();
       quotes.clear();
@@ -1257,6 +1382,7 @@ function registerIpc() {
   ipcMain.handle("credentials:clear-alpaca", () => {
     stopAlpacaStream();
     clearAlpacaCredentials();
+    clearProviderMarketStatus("alpaca");
     if (settings.dataProvider === "alpaca") {
       quotes.clear();
       nextQuoteRefreshAt.clear();
@@ -1274,6 +1400,7 @@ function registerIpc() {
     if (apiKey.length < 12) throw new Error("Enter the complete Finnhub API key.");
     await verifyFinnhubApiKey(apiKey);
     await persistFinnhubApiKey(apiKey);
+    clearProviderMarketStatus("finnhub");
     if (settings.dataProvider === "finnhub") {
       stopFinnhubStream();
       quotes.clear();
@@ -1287,6 +1414,7 @@ function registerIpc() {
   ipcMain.handle("credentials:clear-finnhub", () => {
     stopFinnhubStream();
     clearFinnhubApiKey();
+    clearProviderMarketStatus("finnhub");
     if (settings.dataProvider === "finnhub") {
       quotes.clear();
       nextQuoteRefreshAt.clear();
@@ -1381,6 +1509,7 @@ function registerIpc() {
     settings = next;
     if (providerChanged || (symbolsChanged && ["alpaca", "finnhub"].includes(settings.dataProvider))) stopProviderStreams();
     if (providerChanged) {
+      clearProviderMarketStatus();
       quotes.clear();
       quoteErrors.clear();
       nextQuoteRefreshAt.clear();

@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   applyAlpacaStreamEvent,
+  fetchAlpacaMarketClock,
   fetchAlpacaSnapshots,
   parseAlpacaSnapshot,
 } = require("../lib/alpaca-service.cjs");
@@ -78,4 +79,20 @@ test("isolates an invalid symbol when Alpaca rejects a mixed batch", async () =>
   assert.equal(results[0].quote.symbol, "CVX");
   assert.equal(results[1].ok, false);
   assert.equal(results[1].symbol, "RELIANCE.NS");
+});
+
+test("loads Alpaca's provider-reported market phase from the v3 clock", async () => {
+  let requestedUrl = "";
+  const status = await fetchAlpacaMarketClock({ keyId: "key", secretKey: "secret" }, {
+    now: Date.parse("2026-11-21T14:00:00Z"),
+    fetchImpl: async (url, options) => {
+      requestedUrl = String(url);
+      assert.equal(options.headers["APCA-API-KEY-ID"], "key");
+      assert.equal(options.headers["APCA-API-SECRET-KEY"], "secret");
+      return { ok: true, json: async () => ({ clocks: [{ phase: "core", phase_until: "2026-11-21T21:00:00Z", market: { mic: "IEX" } }] }) };
+    },
+  });
+  assert.match(requestedUrl, /\/v3\/clock\?markets=IEX$/);
+  assert.equal(status.marketState, "REGULAR");
+  assert.equal(status.nextCheckAt, Date.parse("2026-11-21T21:00:05Z"));
 });

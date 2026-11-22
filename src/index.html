@@ -190,7 +190,7 @@
               <span>Secret Key</span>
               <input id="alpacaSecretKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste the secret shown only once">
             </label>
-            <p>Stored locally with Windows encryption. The Paper endpoint (<code>paper-api.alpaca.markets/v2</code>) is only for accounts and orders; quotes connect automatically to <code>data.alpaca.markets</code>. WinTicker never exposes the secret after saving.</p>
+            <p>Stored locally with Windows encryption. Quotes use <code>data.alpaca.markets</code>; the Paper endpoint supplies Alpaca's market clock so WinTicker never calculates exchange hours. WinTicker never exposes the secret after saving.</p>
             <div class="provider-actions">
               <button class="button secondary" id="alpacaClearButton" type="button">Remove key</button>
               <button class="button primary" id="alpacaConnectButton" type="button">Verify and save</button>
