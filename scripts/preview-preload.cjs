@@ -3,6 +3,13 @@ const { contextBridge } = require("electron");
 const sample = {
   settings: {
     symbols: ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL"],
+    instruments: [
+      { symbol: "AAPL", name: "Apple Inc.", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+      { symbol: "MSFT", name: "Microsoft Corporation", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+      { symbol: "NVDA", name: "NVIDIA Corporation", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+      { symbol: "AMZN", name: "Amazon.com, Inc.", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+      { symbol: "GOOGL", name: "Alphabet Inc.", type: "equity", typeLabel: "Stock", exchange: "NASDAQ", currency: "USD" },
+    ],
     dataProvider: "alpaca",
     rotationSeconds: 5,
     refreshMinutes: 5,

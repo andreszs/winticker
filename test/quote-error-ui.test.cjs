@@ -19,3 +19,15 @@ test("shows quote errors and a live retry countdown in the watchlist", () => {
   assert.match(renderer, /retry in \$\{minutes\}:/);
   assert.match(renderer, /renderFailureCountdowns\(\)/);
 });
+
+test("keeps permanent provider errors visible without an automatic retry countdown", () => {
+  assert.match(main, /permanentError: failure\?\.permanent === true/);
+  assert.match(main, /failure\?\.permanent && !force/);
+  assert.match(renderer, /if \(failure\.permanentError\) return failureLabel\(failure\)/);
+});
+
+test("shows instrument type, market, currency, and name in every watchlist row", () => {
+  assert.match(renderer, /instrument\.typeLabel, instrument\.exchange, instrument\.currency/);
+  assert.match(renderer, /<small>\$\{escapeHtml\(instrument\.name\)\}<\/small>/);
+  assert.match(renderer, /const instruments = symbols\.map\(\(symbol\) => instrumentDetails\(symbol\)\)/);
+});

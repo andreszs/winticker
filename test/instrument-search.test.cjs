@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { normalizeInstrument, searchYahooInstruments, uniqueInstruments } = require("../lib/instrument-search.cjs");
+const { inferInstrumentMetadata, normalizeInstrument, searchYahooInstruments, uniqueInstruments } = require("../lib/instrument-search.cjs");
 
 test("normalizes supported Yahoo instruments and rejects unrelated result types", () => {
   assert.deepEqual(normalizeInstrument({
@@ -47,4 +47,14 @@ test("deduplicates a mixed popular list while preserving relevance order", () =>
     { symbol: "^GSPC", name: "S&P 500", type: "index" },
   ]);
   assert.deepEqual(result.map((item) => item.symbol), ["BTC-USD", "^GSPC"]);
+});
+
+test("infers useful market and type metadata while a full name is loading", () => {
+  assert.deepEqual(inferInstrumentMetadata("7203.T"), {
+    symbol: "7203.T", name: "7203.T", type: "equity", typeLabel: "Stock", exchange: "Tokyo", currency: "JPY",
+  });
+  assert.equal(inferInstrumentMetadata("0700.HK").exchange, "Hong Kong");
+  assert.equal(inferInstrumentMetadata("^GSPC").typeLabel, "Index");
+  assert.equal(inferInstrumentMetadata("EURUSD=X").typeLabel, "Currency");
+  assert.equal(inferInstrumentMetadata("BTC-USD").typeLabel, "Crypto");
 });

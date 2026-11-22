@@ -94,11 +94,14 @@ function percentText(quote) {
 }
 
 function failureLabel(failure) {
+  if (failure?.permanentError) return failure.error || "Unsupported instrument";
   return failure?.errorStatus ? `HTTP ${failure.errorStatus}` : failure?.error || "Data error";
 }
 
 function failureDetail(failure) {
   if (!failure) return "";
+  if (failure.permanentError) return failureLabel(failure);
+  if (!Number.isFinite(Number(failure.retryAt))) return failureLabel(failure);
   const remaining = Math.max(0, Number(failure.retryAt) - Date.now());
   const totalSeconds = Math.ceil(remaining / 1000);
   const minutes = Math.floor(totalSeconds / 60);
@@ -112,7 +115,7 @@ function renderFailureCountdowns() {
     if (!failure) return;
     const detail = row.querySelector(".quote-preview span");
     detail.textContent = failureDetail(failure);
-    detail.title = failure.error || failureLabel(failure);
+    detail.title = failure.errorDetail || failure.error || failureLabel(failure);
   });
 }
 
@@ -166,7 +169,30 @@ function currentSymbols() { return [...elements.watchlist.children].map((row) =>
 function removeIcon() { return `<svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12Zm2-10h8v10H8V9Zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5Z"/></svg>`; }
 function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="3.2"/></svg>`; }
 function bellIcon() { return `<svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>`; }
-function instrumentName(symbol) { return state.quotes.get(symbol)?.shortName || state.instrumentMetadata.get(symbol)?.name || symbol; }
+function quoteType(quote) {
+  const type = String(quote?.instrumentType || "").toUpperCase();
+  if (type.includes("ETF")) return { type: "etf", typeLabel: "ETF" };
+  if (type.includes("INDEX")) return { type: "index", typeLabel: "Index" };
+  if (type.includes("CURRENCY")) return { type: "currency", typeLabel: "Currency" };
+  if (type.includes("CRYPTO")) return { type: "cryptocurrency", typeLabel: "Crypto" };
+  return { type: "equity", typeLabel: "Stock" };
+}
+
+function instrumentDetails(symbol) {
+  const quote = state.quotes.get(symbol);
+  const stored = state.instrumentMetadata.get(symbol) || {};
+  const fallbackType = quoteType(quote);
+  return {
+    symbol,
+    name: stored.name && stored.name !== symbol ? stored.name : quote?.shortName || symbol,
+    type: stored.type || fallbackType.type,
+    typeLabel: stored.typeLabel || fallbackType.typeLabel,
+    exchange: stored.exchange || quote?.exchange || "",
+    currency: stored.currency || quote?.currency || "",
+  };
+}
+
+function instrumentName(symbol) { return instrumentDetails(symbol).name; }
 
 function moveRowWithKeyboard(row, direction) {
   const rows = [...elements.watchlist.children];
@@ -191,14 +217,16 @@ function finishRowDrag() {
 function createStockRow(symbol, index) {
   const quote = state.quotes.get(symbol);
   const failure = state.quoteFailures.get(symbol);
+  const instrument = instrumentDetails(symbol);
+  const instrumentMarket = [instrument.typeLabel, instrument.exchange, instrument.currency].filter(Boolean).join(" · ");
   const symbolAlerts = state.alerts.filter((alert) => alert.symbol === symbol);
   const activeAlert = symbolAlerts.some((alert) => alert.status === "triggered");
   const row = document.createElement("div");
   row.className = `stock-row${activeAlert ? " alert-active" : ""}${failure ? " quote-error" : ""}`; row.dataset.symbol = symbol;
   row.innerHTML = `
     <button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}"><span class="stock-index">${String(index + 1).padStart(2, "0")}</span>${gripIcon()}</button>
-    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>SYMBOL · CLICK TO CHANGE</span><strong>${escapeHtml(symbol)}</strong></button></div>
-    <div class="quote-preview"><strong>${quote ? escapeHtml(priceText(quote)) : failure ? "Quote unavailable" : "Waiting for quote"}</strong><span class="${failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${escapeHtml(failure?.error || instrumentName(symbol))}">${failure ? escapeHtml(failureDetail(failure)) : quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
+    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>${escapeHtml(instrumentMarket || "Instrument")} · CLICK TO CHANGE</span><strong>${escapeHtml(symbol)}</strong><small>${escapeHtml(instrument.name)}</small></button></div>
+    <div class="quote-preview"><strong>${quote ? escapeHtml(priceText(quote)) : failure ? "Quote unavailable" : "Waiting for quote"}</strong><span class="${failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${escapeHtml(failure?.errorDetail || failure?.error || instrumentName(symbol))}">${failure ? escapeHtml(failureDetail(failure)) : quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
     <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
     <button class="remove-button" type="button" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button>`;
   row.querySelector(".symbol-button").addEventListener("click", (event) => openInstrumentPicker(row, event.currentTarget));
@@ -485,7 +513,8 @@ function renderSettings() {
 }
 
 function settingsPayload(symbols) {
-  return { symbols, dataProvider: elements.dataProvider.value, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
+  const instruments = symbols.map((symbol) => instrumentDetails(symbol));
+  return { symbols, instruments, dataProvider: elements.dataProvider.value, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
     showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
@@ -603,6 +632,11 @@ async function checkForUpdates() {
 
 function applySnapshot(snapshot, preserveForm = false) {
   state.settings = snapshot.settings; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
+  const persistedMetadata = new Map((snapshot.settings.instruments || []).map((item) => [item.symbol, item]));
+  for (const [symbol, item] of state.instrumentMetadata) {
+    if (snapshot.settings.symbols.includes(symbol) && !persistedMetadata.has(symbol)) persistedMetadata.set(symbol, item);
+  }
+  state.instrumentMetadata = persistedMetadata;
   state.quoteFailures = new Map(snapshot.quotes.filter((quote) => quote.error).map((quote) => [quote.symbol, quote]));
   state.alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts : [];
   state.lastUpdated = snapshot.lastUpdated; state.nextRefreshAt = snapshot.nextRefreshAt; state.refreshing = snapshot.refreshing;
@@ -613,7 +647,7 @@ function applySnapshot(snapshot, preserveForm = false) {
     preview.querySelector("strong").textContent = quote ? priceText(quote) : failure ? "Quote unavailable" : "Waiting for quote";
     const detail = preview.querySelector("span"); detail.textContent = failure ? failureDetail(failure) : quote ? percentText(quote) : instrumentName(row.dataset.symbol);
     detail.className = failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
-    detail.title = failure?.error || instrumentName(row.dataset.symbol);
+    detail.title = failure?.errorDetail || failure?.error || instrumentName(row.dataset.symbol);
   });
   refreshAlertDecorations();
   if (!elements.alertModal.hidden && state.alertEditor.symbol) {

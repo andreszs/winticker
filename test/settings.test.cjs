@@ -29,6 +29,19 @@ test("accepts Alpaca as a data provider and rejects unknown providers", () => {
   assert.equal(normalizeSettings({ dataProvider: "unknown" }).dataProvider, "yahoo");
 });
 
+test("persists normalized metadata only for monitored instruments", () => {
+  const settings = normalizeSettings({
+    symbols: ["SPY", "7203.T"],
+    instruments: [
+      { symbol: "SPY", name: "SPDR S&P 500 ETF Trust", type: "ETF", exchange: "NYSEArca", currency: "usd" },
+      { symbol: "REMOVED", name: "Removed", type: "equity" },
+    ],
+  });
+  assert.deepEqual(settings.instruments, [{
+    symbol: "SPY", name: "SPDR S&P 500 ETF Trust", type: "etf", typeLabel: "ETF", exchange: "NYSEArca", currency: "USD",
+  }]);
+});
+
 test("allows only practical one-to-ten-minute refresh intervals", () => {
   assert.deepEqual([1, 2, 3, 5, 10].map((refreshMinutes) => normalizeSettings({ refreshMinutes }).refreshMinutes), [1, 2, 3, 5, 10]);
   assert.equal(normalizeSettings({ refreshMinutes: 15 }).refreshMinutes, DEFAULT_SETTINGS.refreshMinutes);

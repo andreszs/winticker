@@ -125,7 +125,7 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .button:disabled { cursor: not-allowed; opacity: .5; }
 
 .watchlist { display: grid; gap: 7px; margin-bottom: 16px; }
-.stock-row { min-height: 64px; padding: 8px 10px 8px 12px; display: grid; grid-template-columns: 38px minmax(110px, 1fr) minmax(170px, 1.35fr) auto auto; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); }
+.stock-row { min-height: 72px; padding: 8px 10px 8px 12px; display: grid; grid-template-columns: 38px minmax(190px, 1.25fr) minmax(170px, 1fr) auto auto; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); }
 .stock-row.alert-active { animation: alert-row-flash 1.3s step-end infinite; }
 .stock-row.quote-error { border-color: color-mix(in srgb, #f0a329 58%, var(--line)); }
 .drag-handle { position: relative; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); border-radius: 9px; outline: none; background: color-mix(in srgb, var(--accent) 9%, var(--surface)); color: var(--accent); cursor: grab; }
@@ -140,9 +140,10 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .symbol-field { min-width: 0; }
 .symbol-button { width: 100%; padding: 4px 6px; border: 0; border-radius: 7px; outline: none; color: var(--text); background: transparent; text-align: left; cursor: pointer; }
 .symbol-button:hover, .symbol-button:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.symbol-button span, .symbol-button strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.symbol-button span, .symbol-button strong, .symbol-button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .symbol-button span { margin-bottom: 3px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .9px; }
 .symbol-button strong { font-size: 14px; }
+.symbol-button small { margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 500; }
 .quote-preview { min-width: 0; text-align: right; }
 .quote-preview strong, .quote-preview span { display: block; }
 .quote-preview strong { font-size: 13px; font-variant-numeric: tabular-nums; }

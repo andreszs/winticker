@@ -21,9 +21,14 @@ const {
   fetchAlpacaSnapshots,
   verifyAlpacaCredentials,
 } = require("../lib/alpaca-service.cjs");
-const { searchYahooInstruments } = require("../lib/instrument-search.cjs");
+const {
+  fetchInstrumentDetails,
+  inferInstrumentMetadata,
+  searchYahooInstruments,
+} = require("../lib/instrument-search.cjs");
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
+const { classifyProviderFailure } = require("../lib/provider-errors.cjs");
 const { buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
@@ -193,6 +198,41 @@ function loadSettings() {
 function persistSettings() {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
   fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+}
+
+function ensureInstrumentMetadata() {
+  const existing = new Map((settings.instruments || []).map((item) => [item.symbol, item]));
+  const instruments = settings.symbols.map((symbol) => existing.get(symbol) || inferInstrumentMetadata(symbol));
+  if (instruments.length !== existing.size) {
+    settings = normalizeSettings({ ...settings, instruments });
+    persistSettings();
+  }
+}
+
+async function hydrateInstrumentMetadata() {
+  const current = new Map((settings.instruments || []).map((item) => [item.symbol, item]));
+  const unresolved = settings.symbols.filter((symbol) => {
+    const item = current.get(symbol);
+    return !item || !item.name || item.name === symbol;
+  });
+  if (!unresolved.length) return;
+
+  let changed = false;
+  for (const symbol of unresolved) {
+    try {
+      const item = await fetchInstrumentDetails(symbol);
+      if (item) { current.set(symbol, item); changed = true; }
+    } catch {
+      // Keep the suffix-based fallback when the metadata service is unavailable.
+    }
+  }
+  if (!changed) return;
+  settings = normalizeSettings({
+    ...settings,
+    instruments: settings.symbols.map((symbol) => current.get(symbol) || inferInstrumentMetadata(symbol)),
+  });
+  persistSettings();
+  send("quotes:updated", snapshot());
 }
 
 function loadAlerts() {
@@ -559,7 +599,7 @@ function updateTrayMetadata() {
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
   tray.setImage(trayImage(symbol, direction));
   tray.setToolTip(failure
-    ? `${symbol} · ${failureMetric(failure)}\n${failureMessage(failure)}\nWinTicker will retry automatically`
+    ? `${symbol} · ${failureMetric(failure)}\n${failureMessage(failure)}\n${failure.permanent ? "Use Refresh now to test again" : "WinTicker will retry automatically"}`
     : quote
       ? `${symbol}  ${formatPrice(quote)}  ${formatPercent(quote)}\nWinTicker · ${quote.marketState || "Market data"}`
       : `${symbol} · Loading quote…\nWinTicker`);
@@ -607,9 +647,11 @@ function snapshot() {
       return {
         ...quote,
         error: failureMessage(failure),
+        errorDetail: failure?.detail || null,
         errorStatus: failure?.status || null,
         retryAt: failure?.retryAt || null,
         failureCount: failure?.failureCount || 0,
+        permanentError: failure?.permanent === true,
       };
     }),
     alerts,
@@ -802,6 +844,8 @@ async function refreshQuotes(options = {}) {
   const force = options.force === true;
   const now = Date.now();
   const dueSymbols = settings.symbols.filter((symbol) => {
+    const failure = quoteErrors.get(symbol);
+    if (failure?.permanent && !force) return false;
     const dueAt = nextQuoteRefreshAt.get(symbol) || 0;
     if (quoteFailureCounts.has(symbol) && now < dueAt) return false;
     return force || !quotes.has(symbol) || now >= dueAt;
@@ -834,17 +878,21 @@ async function refreshQuotes(options = {}) {
       } else {
         const failureCount = (quoteFailureCounts.get(result.symbol) || 0) + 1;
         quoteFailureCounts.set(result.symbol, failureCount);
-        const retryAt = Date.now() + retryDelayMs({
+        const classified = classifyProviderFailure(settings.dataProvider, result);
+        const retryAt = classified.permanent ? null : Date.now() + retryDelayMs({
           failureCount,
           refreshMinutes: settings.refreshMinutes,
           retryAfterMs: result.retryAfterMs,
         });
-        nextQuoteRefreshAt.set(result.symbol, retryAt);
+        if (classified.permanent) nextQuoteRefreshAt.delete(result.symbol);
+        else nextQuoteRefreshAt.set(result.symbol, retryAt);
         quoteErrors.set(result.symbol, {
-          message: result.error,
+          message: classified.message,
+          detail: classified.detail,
           status: result.status,
           retryAt,
           failureCount,
+          permanent: classified.permanent,
         });
       }
     }
@@ -1201,6 +1249,7 @@ app.on("window-all-closed", () => {
 
 app.whenReady().then(() => {
   loadSettings();
+  ensureInstrumentMetadata();
   loadAlerts();
   registerIpc();
   ensureNotificationShortcut();
@@ -1212,4 +1261,5 @@ app.whenReady().then(() => {
   const startupAlertId = commandLineAlertId(process.argv);
   if (startupAlertId) acknowledgeAlert(startupAlertId);
   void refreshQuotes({ force: true });
+  void hydrateInstrumentMetadata();
 });
