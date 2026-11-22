@@ -68,6 +68,13 @@ test("offers practical refresh intervals and only warns for an aggressive watchl
   assert.match(css, /\.refresh-load-warning \{[^}]+var\(--amber\)/s);
 });
 
+test("explains that Alpaca Paper trading and market-data endpoints are different", () => {
+  assert.match(html, /paper-api\.alpaca\.markets\/v2/);
+  assert.match(html, /data\.alpaca\.markets/);
+  assert.match(html, /id="alpacaKeyId"[^>]+type="password"/);
+  assert.match(html, /id="alpacaSecretKey"[^>]+type="password"/);
+});
+
 test("matches the ADB Device Suite minimum window and main theme control", () => {
   assert.match(main, /width: 900,[\s\S]+height: 660,[\s\S]+minWidth: 900,[\s\S]+minHeight: 660/);
   assert.match(html, /class="icon-button theme-toggle" id="themeToggleButton"/);
