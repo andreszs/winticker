@@ -588,14 +588,27 @@ function closeInstrumentPicker() {
 }
 
 function confirmPickerSelection() {
-  const selected = [...state.picker.selected.values()]; if (!selected.length) return;
-  selected.forEach((item) => state.instrumentMetadata.set(item.symbol, item));
+  const selected = [...state.picker.selected.values()];
+  if (!selected.length || elements.instrumentConfirmButton.disabled) return;
+  elements.instrumentConfirmButton.disabled = true;
+  state.picker.selected.clear();
+
+  const existingSymbols = new Set(currentSymbols());
+  if (state.picker.replaceRow) existingSymbols.delete(state.picker.replaceRow.dataset.symbol);
+  const uniqueSelected = selected.filter((item) => {
+    if (existingSymbols.has(item.symbol)) return false;
+    existingSymbols.add(item.symbol);
+    return true;
+  });
+  if (!uniqueSelected.length) { closeInstrumentPicker(); return; }
+
+  uniqueSelected.forEach((item) => state.instrumentMetadata.set(item.symbol, item));
   if (state.picker.replaceRow) {
-    const row = state.picker.replaceRow; const index = [...elements.watchlist.children].indexOf(row); const replacement = createStockRow(selected[0].symbol, index);
+    const row = state.picker.replaceRow; const index = [...elements.watchlist.children].indexOf(row); const replacement = createStockRow(uniqueSelected[0].symbol, index);
     row.replaceWith(replacement); state.picker.returnFocus = replacement.querySelector(".symbol-button");
   } else {
     const start = elements.watchlist.children.length;
-    selected.slice(0, pickerCapacity()).forEach((item, offset) => elements.watchlist.append(createStockRow(item.symbol, start + offset)));
+    uniqueSelected.slice(0, pickerCapacity()).forEach((item, offset) => elements.watchlist.append(createStockRow(item.symbol, start + offset)));
   }
   renumberRows(); updateAddAvailability(); setDirty(); closeInstrumentPicker();
 }

@@ -15,6 +15,13 @@ test("offers explicit alphabetical sorting beside the add action", () => {
   assert.match(renderer, /elements\.watchlist\.replaceChildren\(\.\.\.rows\)/);
 });
 
+test("commits a picker selection only once and rejects symbols already in the watchlist", () => {
+  assert.match(renderer, /if \(!selected\.length \|\| elements\.instrumentConfirmButton\.disabled\) return;/);
+  assert.match(renderer, /elements\.instrumentConfirmButton\.disabled = true;\s+state\.picker\.selected\.clear\(\);/);
+  assert.match(renderer, /const existingSymbols = new Set\(currentSymbols\(\)\);/);
+  assert.match(renderer, /if \(existingSymbols\.has\(item\.symbol\)\) return false;/);
+});
+
 test("turns the numbered tile into a hover drag handle", () => {
   assert.match(renderer, /class="drag-handle"[^>]+draggable="true"/);
   assert.match(renderer, /addEventListener\("dragstart"/);
