@@ -18,12 +18,19 @@ const {
 } = require("electron");
 const { fetchQuotes } = require("../lib/quote-service.cjs");
 const {
+  ALPACA_CRYPTO_STREAM_ENDPOINT,
   ALPACA_STREAM_ENDPOINT,
   applyAlpacaStreamEvent,
+  fetchAlpacaCryptoSnapshots,
   fetchAlpacaMarketClock,
   fetchAlpacaSnapshots,
   verifyAlpacaCredentials,
 } = require("../lib/alpaca-service.cjs");
+const {
+  BINANCE_STREAM_ENDPOINT,
+  applyBinanceStreamEvent,
+  fetchBinanceQuotes,
+} = require("../lib/binance-service.cjs");
 const {
   FINNHUB_STREAM_ENDPOINT,
   applyFinnhubTrade,
@@ -63,6 +70,8 @@ const { checkForUpdates } = require("./update-service.cjs");
 const { nextCadenceAt, retryDelayMs } = require("../lib/retry-policy.cjs");
 const { editContextMenuTemplate } = require("../lib/edit-context-menu.cjs");
 const { failedMarketStatus } = require("../lib/provider-market-status.cjs");
+const { groupSymbolsByProvider, isCryptoSymbol, providerForSymbol } = require("../lib/provider-routing.cjs");
+const { quotePriceChanged } = require("../lib/quote-pulse.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
 const appBarExecutablePath = path.resolve(__dirname, "..", "native", "bin", "WinTickerAppBar.exe");
@@ -99,15 +108,30 @@ let alpacaSocket = null;
 let alpacaReconnectTimer = null;
 let alpacaPublishTimer = null;
 let alpacaStreamState = "disconnected";
+let alpacaReconnectAttempts = 0;
+let alpacaCryptoSocket = null;
+let alpacaCryptoReconnectTimer = null;
+let alpacaCryptoStreamState = "disconnected";
+let alpacaCryptoReconnectAttempts = 0;
 let cachedAlpacaCredentials = null;
 let finnhubSocket = null;
 let finnhubReconnectTimer = null;
 let finnhubPublishTimer = null;
 let finnhubStreamState = "disconnected";
+let finnhubReconnectAttempts = 0;
 let cachedFinnhubApiKey = null;
+let binanceSocket = null;
+let binanceReconnectTimer = null;
+let binancePublishTimer = null;
+let binanceRenewTimer = null;
+let binanceWatchdogTimer = null;
+let binanceStreamState = "disconnected";
+let binanceReconnectAttempts = 0;
+let lastBinanceEventAt = 0;
 let appBarProcess = null;
 const providerMarketStatusCache = new Map();
 const providerMarketStatusPromises = new Map();
+const quotePulseUntil = new Map();
 let pendingFrame = null;
 let frameWorkerRunning = false;
 let tapeRenderSignature = null;
@@ -119,7 +143,6 @@ let animation = {
   transitionSteps: 1,
   inTransition: false,
   tapeOffsetCells: 0,
-  pulseUntil: 0,
   activeTransition: "vertical",
   previewPending: false,
   previewTransition: null,
@@ -166,6 +189,37 @@ function loadProviderCredentials(provider = settings.dataProvider) {
   return null;
 }
 
+function symbolsForProvider(provider, crypto = null) {
+  return visibleSymbols().filter((symbol) => providerForSymbol(symbol, settings) === provider
+    && (crypto === null || isCryptoSymbol(symbol, settings) === crypto));
+}
+
+function usesProvider(provider) {
+  return symbolsForProvider(provider).length > 0;
+}
+
+function clearProviderQuotes(provider) {
+  for (const symbol of settings.symbols) {
+    if (providerForSymbol(symbol, settings) !== provider) continue;
+    quotes.delete(symbol);
+    quoteErrors.delete(symbol);
+    nextQuoteRefreshAt.delete(symbol);
+    quoteFailureCounts.delete(symbol);
+  }
+}
+
+function combinedAlpacaStreamState() {
+  const states = [];
+  if (symbolsForProvider("alpaca", false).length) states.push(alpacaStreamState);
+  if (symbolsForProvider("alpaca", true).length) states.push(alpacaCryptoStreamState);
+  if (!states.length) return "disconnected";
+  if (states.every((state) => state === "live")) return "live";
+  if (states.some((state) => state === "live")) return "partial";
+  if (states.some((state) => state === "connecting")) return "connecting";
+  if (states.some((state) => state === "error")) return "error";
+  return "disconnected";
+}
+
 function readCredentialStore() {
   try {
     return JSON.parse(fs.readFileSync(credentialsPath(), "utf8"));
@@ -206,12 +260,17 @@ function providerCredentialSummary() {
     alpaca: {
       configured: Boolean(alpaca),
       keyHint: alpaca ? `${alpaca.keyId.slice(0, 4)}…${alpaca.keyId.slice(-4)}` : null,
-      streamState: alpacaStreamState,
+      streamState: combinedAlpacaStreamState(),
     },
     finnhub: {
       configured: Boolean(cachedFinnhubApiKey),
       keyHint: cachedFinnhubApiKey ? `${cachedFinnhubApiKey.slice(0, 4)}…${cachedFinnhubApiKey.slice(-4)}` : null,
       streamState: finnhubStreamState,
+    },
+    binance: {
+      configured: true,
+      keyHint: null,
+      streamState: binanceStreamState,
     },
   };
 }
@@ -252,7 +311,7 @@ function loadSettings() {
   try {
     const storedSettings = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
     settings = normalizeSettings(storedSettings);
-    if (["separator", "brightness", "companionDisplay", "previewMarketStates", "graphMode"].some((key) => Object.hasOwn(storedSettings, key))) persistSettings();
+    if (!Object.hasOwn(storedSettings, "cryptoProvider") || ["separator", "brightness", "companionDisplay", "previewMarketStates", "graphMode"].some((key) => Object.hasOwn(storedSettings, key))) persistSettings();
   } catch {
     try {
       settings = normalizeSettings(JSON.parse(fs.readFileSync(legacySettingsPath(), "utf8")));
@@ -598,13 +657,26 @@ function resetAnimation() {
     transitionSteps: TRANSITION_STEPS[settings.transition] || 1,
     inTransition: false,
     tapeOffsetCells: 0,
-    pulseUntil: animation.pulseUntil || 0,
     activeTransition: settings.transition,
     previewPending: false,
     previewTransition: null,
     previewDelayMs: 0,
   };
   currentIndex = items[0]?.symbolIndex || 0;
+}
+
+function markQuotePulse(symbol, previous, updated, now = Date.now()) {
+  if (!quotePriceChanged(previous, updated)) return false;
+  quotePulseUntil.set(String(symbol || updated?.symbol || "").toUpperCase(), now + 900);
+  return true;
+}
+
+function activeQuotePulseSymbols(now = Date.now()) {
+  const visible = new Set(visibleSymbols());
+  for (const [symbol, expiresAt] of quotePulseUntil) {
+    if (expiresAt <= now || !visible.has(symbol)) quotePulseUntil.delete(symbol);
+  }
+  return [...quotePulseUntil.keys()];
 }
 
 function frameOptions() {
@@ -617,8 +689,12 @@ function frameOptions() {
   const progress = animation.inTransition
     ? Math.min(1, animation.transitionStep / Math.max(1, animation.transitionSteps)) : 0;
   const tickMs = MOTION_INTERVALS[settings.motionSpeed] || MOTION_INTERVALS.classic;
-  const pulse = settings.pulseOnUpdate && Date.now() < animation.pulseUntil
-    && Math.floor(Date.now() / Math.max(100, tickMs * 2)) % 2 === 0;
+  const now = Date.now();
+  const pulsingSymbols = activeQuotePulseSymbols(now);
+  const pulseSymbols = settings.pulseOnUpdate
+    && Math.floor(now / Math.max(100, tickMs * 2)) % 2 === 0
+    ? pulsingSymbols
+    : [];
   const alertActive = Boolean(current.alertActive || next.alertActive);
   return {
     targets,
@@ -630,7 +706,7 @@ function frameOptions() {
     current,
     next,
     progress,
-    pulse,
+    pulseSymbols,
     alertPhase: alertActive ? Math.floor(Date.now() / 650) % 2 : 0,
     mode: alertActive ? "rotate" : settings.displayMode,
     transition: animation.activeTransition,
@@ -829,6 +905,7 @@ function snapshot() {
         retryAt: failure?.retryAt || null,
         failureCount: failure?.failureCount || 0,
         permanentError: failure?.permanent === true,
+        errorProvider: failure?.provider || providerForSymbol(symbol, settings),
       };
     }),
     alerts,
@@ -946,89 +1023,170 @@ async function handleNativeCommand(commandLine) {
   return false;
 }
 
-function stopAlpacaStream() {
-  if (alpacaReconnectTimer) clearTimeout(alpacaReconnectTimer);
-  if (alpacaPublishTimer) clearTimeout(alpacaPublishTimer);
-  alpacaReconnectTimer = null;
-  alpacaPublishTimer = null;
-  const socket = alpacaSocket;
-  alpacaSocket = null;
-  alpacaStreamState = "disconnected";
-  try { socket?.close(); } catch { /* Already closed. */ }
+function reconnectDelay(attempt) {
+  return Math.min(60_000, 1_000 * (2 ** Math.min(6, Math.max(0, attempt)))) + randomInt(0, 1_000);
 }
 
-function publishAlpacaStreamUpdate() {
-  alpacaPublishTimer = null;
+function publishStreamUpdate(timerName) {
+  if (timerName === "alpaca") alpacaPublishTimer = null;
+  if (timerName === "finnhub") finnhubPublishTimer = null;
+  if (timerName === "binance") binancePublishTimer = null;
   lastUpdated = new Date().toISOString();
-  animation.pulseUntil = Date.now() + 900;
   updateTray();
   const data = snapshot();
   send("quotes:updated", data);
   send("status:updated", { refreshing: false, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
 }
 
-function scheduleAlpacaStreamPublish() {
-  if (!alpacaPublishTimer) alpacaPublishTimer = setTimeout(publishAlpacaStreamUpdate, 500);
+function scheduleStreamPublish(provider) {
+  if (provider === "alpaca" && !alpacaPublishTimer) alpacaPublishTimer = setTimeout(() => publishStreamUpdate("alpaca"), 250);
+  if (provider === "finnhub" && !finnhubPublishTimer) finnhubPublishTimer = setTimeout(() => publishStreamUpdate("finnhub"), 250);
+  if (provider === "binance" && !binancePublishTimer) binancePublishTimer = setTimeout(() => publishStreamUpdate("binance"), 250);
 }
 
-function scheduleAlpacaReconnect() {
-  if (settings.updatesPaused || settings.dataProvider !== "alpaca" || !visibleSymbols().length || alpacaReconnectTimer || quitting) return;
+function applyStreamQuote(symbol, event, updater, provider) {
+  if (settings.updatesPaused || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) return;
+  const previous = quotes.get(symbol);
+  const updated = updater(previous, event);
+  if (!updated) return;
+  markQuotePulse(symbol, previous, updated);
+  quotes.set(symbol, updated);
+  quoteErrors.delete(symbol);
+  const evaluated = evaluateAlerts(alerts, updated, new Date());
+  alerts = evaluated.alerts;
+  applyAlertEvents(evaluated.events);
+  scheduleStreamPublish(provider);
+}
+
+function resyncProvider(provider) {
+  for (const symbol of symbolsForProvider(provider)) nextQuoteRefreshAt.set(symbol, 0);
+  void refreshQuotes();
+}
+
+function stopAlpacaStockStream() {
+  if (alpacaReconnectTimer) clearTimeout(alpacaReconnectTimer);
+  alpacaReconnectTimer = null;
+  const socket = alpacaSocket;
+  alpacaSocket = null;
+  alpacaStreamState = "disconnected";
+  alpacaReconnectAttempts = 0;
+  try { socket?.close(); } catch { /* Already closed. */ }
+}
+
+function stopAlpacaCryptoStream() {
+  if (alpacaCryptoReconnectTimer) clearTimeout(alpacaCryptoReconnectTimer);
+  alpacaCryptoReconnectTimer = null;
+  const socket = alpacaCryptoSocket;
+  alpacaCryptoSocket = null;
+  alpacaCryptoStreamState = "disconnected";
+  alpacaCryptoReconnectAttempts = 0;
+  try { socket?.close(); } catch { /* Already closed. */ }
+}
+
+function stopAlpacaStream() {
+  if (alpacaPublishTimer) clearTimeout(alpacaPublishTimer);
+  alpacaPublishTimer = null;
+  stopAlpacaStockStream();
+  stopAlpacaCryptoStream();
+}
+
+function scheduleAlpacaReconnect(crypto = false) {
+  if (settings.updatesPaused || quitting || !symbolsForProvider("alpaca", crypto).length) return;
+  if (crypto) {
+    if (alpacaCryptoReconnectTimer) return;
+    alpacaCryptoReconnectTimer = setTimeout(() => {
+      alpacaCryptoReconnectTimer = null;
+      startAlpacaCryptoStream();
+    }, reconnectDelay(alpacaCryptoReconnectAttempts++));
+    return;
+  }
+  if (alpacaReconnectTimer) return;
   alpacaReconnectTimer = setTimeout(() => {
     alpacaReconnectTimer = null;
     startAlpacaStream();
-  }, 5_000);
+  }, reconnectDelay(alpacaReconnectAttempts++));
 }
 
 function startAlpacaStream() {
-  if (settings.updatesPaused || settings.dataProvider !== "alpaca" || alpacaSocket) return;
+  if (settings.updatesPaused || alpacaSocket || alpacaReconnectTimer || typeof WebSocket !== "function") return;
   const credentials = loadProviderCredentials("alpaca");
-  const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
-  if (!credentials || !symbols.length || typeof WebSocket !== "function") return;
-
+  const symbols = symbolsForProvider("alpaca", false).filter((symbol) => quotes.has(symbol));
+  if (!credentials || !symbols.length) return;
   alpacaStreamState = "connecting";
   const socket = new WebSocket(ALPACA_STREAM_ENDPOINT);
   alpacaSocket = socket;
+  send("quotes:updated", snapshot());
   socket.addEventListener("open", () => {
-    if (socket !== alpacaSocket) return;
-    socket.send(JSON.stringify({ action: "auth", key: credentials.keyId, secret: credentials.secretKey }));
+    if (socket === alpacaSocket) socket.send(JSON.stringify({ action: "auth", key: credentials.keyId, secret: credentials.secretKey }));
   });
   socket.addEventListener("message", (message) => {
     if (socket !== alpacaSocket) return;
     let events;
     try { events = JSON.parse(String(message.data || "[]")); } catch { return; }
     for (const event of Array.isArray(events) ? events : [events]) {
-      if (event?.T === "error") {
-        alpacaStreamState = "error";
-        send("quotes:updated", snapshot());
-        continue;
-      }
+      if (event?.T === "error") { alpacaStreamState = "error"; send("quotes:updated", snapshot()); continue; }
       if (event?.T === "success" && event?.msg === "authenticated") {
+        alpacaReconnectAttempts = 0;
         alpacaStreamState = "live";
         socket.send(JSON.stringify({ action: "subscribe", trades: symbols, bars: symbols }));
         send("quotes:updated", snapshot());
         continue;
       }
       const symbol = String(event?.S || "").toUpperCase();
-      if (settings.updatesPaused || !symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
-      const updated = applyAlpacaStreamEvent(quotes.get(symbol), event);
-      if (!updated) continue;
-      quotes.set(symbol, updated);
-      quoteErrors.delete(symbol);
-      const evaluated = evaluateAlerts(alerts, updated, new Date());
-      alerts = evaluated.alerts;
-      applyAlertEvents(evaluated.events);
-      scheduleAlpacaStreamPublish();
+      if (symbol) applyStreamQuote(symbol, event, applyAlpacaStreamEvent, "alpaca");
     }
   });
-  socket.addEventListener("error", () => {
-    if (socket === alpacaSocket) alpacaStreamState = "error";
-  });
+  socket.addEventListener("error", () => { if (socket === alpacaSocket) alpacaStreamState = "error"; });
   socket.addEventListener("close", () => {
     if (socket !== alpacaSocket) return;
     alpacaSocket = null;
     alpacaStreamState = "disconnected";
     send("quotes:updated", snapshot());
-    scheduleAlpacaReconnect();
+    scheduleAlpacaReconnect(false);
+    resyncProvider("alpaca");
+  });
+}
+
+function startAlpacaCryptoStream() {
+  if (settings.updatesPaused || alpacaCryptoSocket || alpacaCryptoReconnectTimer || typeof WebSocket !== "function") return;
+  const credentials = loadProviderCredentials("alpaca");
+  const symbols = symbolsForProvider("alpaca", true).filter((symbol) => quotes.has(symbol));
+  if (!credentials || !symbols.length) return;
+  const providerSymbols = symbols.map((symbol) => quotes.get(symbol)?.providerSymbol).filter(Boolean);
+  if (!providerSymbols.length) return;
+  const canonicalByProvider = new Map(symbols.map((symbol) => [quotes.get(symbol)?.providerSymbol, symbol]));
+  alpacaCryptoStreamState = "connecting";
+  const socket = new WebSocket(ALPACA_CRYPTO_STREAM_ENDPOINT);
+  alpacaCryptoSocket = socket;
+  send("quotes:updated", snapshot());
+  socket.addEventListener("open", () => {
+    if (socket === alpacaCryptoSocket) socket.send(JSON.stringify({ action: "auth", key: credentials.keyId, secret: credentials.secretKey }));
+  });
+  socket.addEventListener("message", (message) => {
+    if (socket !== alpacaCryptoSocket) return;
+    let events;
+    try { events = JSON.parse(String(message.data || "[]")); } catch { return; }
+    for (const event of Array.isArray(events) ? events : [events]) {
+      if (event?.T === "error") { alpacaCryptoStreamState = "error"; send("quotes:updated", snapshot()); continue; }
+      if (event?.T === "success" && event?.msg === "authenticated") {
+        alpacaCryptoReconnectAttempts = 0;
+        alpacaCryptoStreamState = "live";
+        socket.send(JSON.stringify({ action: "subscribe", trades: providerSymbols, quotes: providerSymbols, bars: providerSymbols }));
+        send("quotes:updated", snapshot());
+        continue;
+      }
+      const symbol = canonicalByProvider.get(String(event?.S || "").toUpperCase());
+      if (symbol) applyStreamQuote(symbol, event, applyAlpacaStreamEvent, "alpaca");
+    }
+  });
+  socket.addEventListener("error", () => { if (socket === alpacaCryptoSocket) alpacaCryptoStreamState = "error"; });
+  socket.addEventListener("close", () => {
+    if (socket !== alpacaCryptoSocket) return;
+    alpacaCryptoSocket = null;
+    alpacaCryptoStreamState = "disconnected";
+    send("quotes:updated", snapshot());
+    scheduleAlpacaReconnect(true);
+    resyncProvider("alpaca");
   });
 }
 
@@ -1040,44 +1198,32 @@ function stopFinnhubStream() {
   const socket = finnhubSocket;
   finnhubSocket = null;
   finnhubStreamState = "disconnected";
+  finnhubReconnectAttempts = 0;
   try { socket?.close(); } catch { /* Already closed. */ }
 }
 
-function publishFinnhubStreamUpdate() {
-  finnhubPublishTimer = null;
-  lastUpdated = new Date().toISOString();
-  animation.pulseUntil = Date.now() + 900;
-  updateTray();
-  const data = snapshot();
-  send("quotes:updated", data);
-  send("status:updated", { refreshing: false, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
-}
-
-function scheduleFinnhubStreamPublish() {
-  if (!finnhubPublishTimer) finnhubPublishTimer = setTimeout(publishFinnhubStreamUpdate, 500);
-}
-
 function scheduleFinnhubReconnect() {
-  if (settings.updatesPaused || settings.dataProvider !== "finnhub" || !visibleSymbols().length || finnhubReconnectTimer || quitting) return;
+  if (settings.updatesPaused || !symbolsForProvider("finnhub", false).length || finnhubReconnectTimer || quitting) return;
   finnhubReconnectTimer = setTimeout(() => {
     finnhubReconnectTimer = null;
     startFinnhubStream();
-  }, 5_000);
+  }, reconnectDelay(finnhubReconnectAttempts++));
 }
 
 function startFinnhubStream() {
-  if (settings.updatesPaused || settings.dataProvider !== "finnhub" || finnhubSocket) return;
+  if (settings.updatesPaused || finnhubSocket || finnhubReconnectTimer || typeof WebSocket !== "function") return;
   const credentials = loadProviderCredentials("finnhub");
-  const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
-  if (!credentials?.apiKey || !symbols.length || typeof WebSocket !== "function") return;
-
+  const symbols = symbolsForProvider("finnhub", false).filter((symbol) => quotes.has(symbol));
+  if (!credentials?.apiKey || !symbols.length) return;
   finnhubStreamState = "connecting";
   const url = new URL(FINNHUB_STREAM_ENDPOINT);
   url.searchParams.set("token", credentials.apiKey);
   const socket = new WebSocket(url.toString());
   finnhubSocket = socket;
+  send("quotes:updated", snapshot());
   socket.addEventListener("open", () => {
     if (socket !== finnhubSocket) return;
+    finnhubReconnectAttempts = 0;
     for (const symbol of symbols) socket.send(JSON.stringify({ type: "subscribe", symbol }));
     finnhubStreamState = "live";
     send("quotes:updated", snapshot());
@@ -1086,46 +1232,117 @@ function startFinnhubStream() {
     if (socket !== finnhubSocket) return;
     let event;
     try { event = JSON.parse(String(message.data || "{}")); } catch { return; }
-    if (event?.type === "error") {
-      finnhubStreamState = "error";
-      send("quotes:updated", snapshot());
-      return;
-    }
+    if (event?.type === "error") { finnhubStreamState = "error"; send("quotes:updated", snapshot()); return; }
     if (event?.type !== "trade" || !Array.isArray(event.data)) return;
     for (const trade of event.data) {
       const symbol = String(trade?.s || "").toUpperCase();
-      if (settings.updatesPaused || !symbol || !visibleSymbols().includes(symbol) || !quotes.has(symbol)) continue;
-      const updated = applyFinnhubTrade(quotes.get(symbol), trade);
-      if (!updated) continue;
-      quotes.set(symbol, updated);
-      quoteErrors.delete(symbol);
-      const evaluated = evaluateAlerts(alerts, updated, new Date());
-      alerts = evaluated.alerts;
-      applyAlertEvents(evaluated.events);
-      scheduleFinnhubStreamPublish();
+      if (symbol) applyStreamQuote(symbol, trade, applyFinnhubTrade, "finnhub");
     }
   });
-  socket.addEventListener("error", () => {
-    if (socket === finnhubSocket) finnhubStreamState = "error";
-  });
+  socket.addEventListener("error", () => { if (socket === finnhubSocket) finnhubStreamState = "error"; });
   socket.addEventListener("close", () => {
     if (socket !== finnhubSocket) return;
     finnhubSocket = null;
     finnhubStreamState = "disconnected";
     send("quotes:updated", snapshot());
     scheduleFinnhubReconnect();
+    resyncProvider("finnhub");
+  });
+}
+
+function stopBinanceStream() {
+  for (const timer of [binanceReconnectTimer, binancePublishTimer, binanceRenewTimer, binanceWatchdogTimer]) if (timer) clearTimeout(timer);
+  binanceReconnectTimer = null;
+  binancePublishTimer = null;
+  binanceRenewTimer = null;
+  binanceWatchdogTimer = null;
+  const socket = binanceSocket;
+  binanceSocket = null;
+  binanceStreamState = "disconnected";
+  binanceReconnectAttempts = 0;
+  lastBinanceEventAt = 0;
+  try { socket?.close(); } catch { /* Already closed. */ }
+}
+
+function scheduleBinanceReconnect() {
+  if (settings.updatesPaused || !symbolsForProvider("binance", true).length || binanceReconnectTimer || quitting) return;
+  binanceReconnectTimer = setTimeout(() => {
+    binanceReconnectTimer = null;
+    startBinanceStream();
+  }, reconnectDelay(binanceReconnectAttempts++));
+}
+
+function scheduleBinanceWatchdog(socket) {
+  if (binanceWatchdogTimer) clearTimeout(binanceWatchdogTimer);
+  binanceWatchdogTimer = setTimeout(() => {
+    binanceWatchdogTimer = null;
+    if (socket !== binanceSocket) return;
+    if (Date.now() - lastBinanceEventAt > 90_000) {
+      binanceStreamState = "error";
+      try { socket.close(); } catch { /* Close event reconnects. */ }
+      return;
+    }
+    scheduleBinanceWatchdog(socket);
+  }, 30_000);
+}
+
+function startBinanceStream() {
+  if (settings.updatesPaused || binanceSocket || binanceReconnectTimer || typeof WebSocket !== "function") return;
+  const symbols = symbolsForProvider("binance", true).filter((symbol) => quotes.has(symbol) && quotes.get(symbol)?.providerSymbol);
+  if (!symbols.length) return;
+  const canonicalByProvider = new Map(symbols.map((symbol) => [String(quotes.get(symbol).providerSymbol).toUpperCase(), symbol]));
+  const streams = [...canonicalByProvider.keys()].flatMap((symbol) => [`${symbol.toLowerCase()}@ticker`, `${symbol.toLowerCase()}@trade`]);
+  const url = `${BINANCE_STREAM_ENDPOINT}/stream?streams=${streams.join("/")}`;
+  binanceStreamState = "connecting";
+  const socket = new WebSocket(url);
+  binanceSocket = socket;
+  send("quotes:updated", snapshot());
+  socket.addEventListener("open", () => {
+    if (socket !== binanceSocket) return;
+    binanceReconnectAttempts = 0;
+    binanceStreamState = "live";
+    lastBinanceEventAt = Date.now();
+    binanceRenewTimer = setTimeout(() => { if (socket === binanceSocket) socket.close(); }, 23 * 60 * 60 * 1000 + 50 * 60 * 1000);
+    scheduleBinanceWatchdog(socket);
+    send("quotes:updated", snapshot());
+  });
+  socket.addEventListener("message", (message) => {
+    if (socket !== binanceSocket) return;
+    let payload;
+    try { payload = JSON.parse(String(message.data || "{}")); } catch { return; }
+    const event = payload?.data || payload;
+    const symbol = canonicalByProvider.get(String(event?.s || "").toUpperCase());
+    if (!symbol) return;
+    lastBinanceEventAt = Date.now();
+    applyStreamQuote(symbol, event, applyBinanceStreamEvent, "binance");
+  });
+  socket.addEventListener("error", () => { if (socket === binanceSocket) binanceStreamState = "error"; });
+  socket.addEventListener("close", () => {
+    if (socket !== binanceSocket) return;
+    binanceSocket = null;
+    if (binanceRenewTimer) clearTimeout(binanceRenewTimer);
+    if (binanceWatchdogTimer) clearTimeout(binanceWatchdogTimer);
+    binanceRenewTimer = null;
+    binanceWatchdogTimer = null;
+    binanceStreamState = "disconnected";
+    send("quotes:updated", snapshot());
+    scheduleBinanceReconnect();
+    resyncProvider("binance");
   });
 }
 
 function stopProviderStreams() {
   stopAlpacaStream();
   stopFinnhubStream();
+  stopBinanceStream();
 }
 
 function startProviderStream() {
   if (settings.updatesPaused) return;
-  if (settings.dataProvider === "alpaca") startAlpacaStream();
-  else if (settings.dataProvider === "finnhub") startFinnhubStream();
+  startAlpacaStream();
+  startAlpacaCryptoStream();
+  startFinnhubStream();
+  startBinanceStream();
 }
 
 async function cachedProviderMarketStatus(key, loader) {
@@ -1176,14 +1393,15 @@ function applyProviderMarketState(results, statusForSymbol) {
   });
 }
 
-async function providerMarketStatusResolver(symbols) {
-  if (settings.dataProvider === "alpaca") {
+async function providerMarketStatusResolver(symbols, provider = settings.dataProvider) {
+  if (!symbols.length) return () => null;
+  if (provider === "alpaca") {
     const credentials = loadProviderCredentials("alpaca");
     if (!credentials) return () => null;
     const status = await cachedProviderMarketStatus("alpaca:IEX", (now) => fetchAlpacaMarketClock(credentials, { now }));
     return () => status;
   }
-  if (settings.dataProvider === "finnhub") {
+  if (provider === "finnhub") {
     const apiKey = loadProviderCredentials("finnhub")?.apiKey;
     if (!apiKey) return () => null;
     const metadata = Object.fromEntries((settings.instruments || []).map((item) => [item.symbol, item]));
@@ -1217,8 +1435,8 @@ function scheduleProviderMarketStatusRefresh() {
 async function refreshProviderMarketStates() {
   if (settings.updatesPaused) return;
   try {
-    const symbols = visibleSymbols().filter((symbol) => quotes.has(symbol));
-    const statusForSymbol = await providerMarketStatusResolver(symbols);
+    const symbols = visibleSymbols().filter((symbol) => !isCryptoSymbol(symbol, settings) && quotes.has(symbol));
+    const statusForSymbol = await providerMarketStatusResolver(symbols, settings.dataProvider);
     if (settings.updatesPaused) return;
     let changed = false;
     for (const symbol of symbols) {
@@ -1240,30 +1458,56 @@ async function refreshProviderMarketStates() {
   }
 }
 
-async function fetchProviderQuotes(symbols, options = {}) {
-  if (settings.dataProvider === "alpaca") {
+async function fetchQuotesForProvider(provider, symbols, options = {}) {
+  if (provider === "alpaca") {
     const credentials = loadProviderCredentials("alpaca");
-    const [results, statusForSymbol] = await Promise.all([
-      fetchAlpacaSnapshots(symbols, credentials, options),
-      providerMarketStatusResolver(symbols),
+    const stockSymbols = symbols.filter((symbol) => !isCryptoSymbol(symbol, settings));
+    const cryptoSymbols = symbols.filter((symbol) => isCryptoSymbol(symbol, settings));
+    const [stockResults, cryptoResults, statusForSymbol] = await Promise.all([
+      fetchAlpacaSnapshots(stockSymbols, credentials, options),
+      fetchAlpacaCryptoSnapshots(cryptoSymbols, credentials, options),
+      providerMarketStatusResolver(stockSymbols, provider),
     ]);
     scheduleProviderMarketStatusRefresh();
-    return applyProviderMarketState(results, statusForSymbol);
+    return [...applyProviderMarketState(stockResults, statusForSymbol), ...cryptoResults];
   }
-  if (settings.dataProvider === "finnhub") {
+  if (provider === "finnhub") {
     const metadata = Object.fromEntries((settings.instruments || []).map((item) => [item.symbol, item]));
     const apiKey = loadProviderCredentials("finnhub")?.apiKey;
     const results = await fetchFinnhubQuotes(symbols, apiKey, { ...options, metadata });
     const quotedSymbols = results.filter((result) => result.ok).map((result) => result.quote.symbol);
-    const statusForSymbol = await providerMarketStatusResolver(quotedSymbols);
+    const statusForSymbol = await providerMarketStatusResolver(quotedSymbols, provider);
     scheduleProviderMarketStatusRefresh();
     return applyProviderMarketState(results, statusForSymbol);
+  }
+  if (provider === "binance") {
+    const metadata = Object.fromEntries((settings.instruments || []).map((item) => [item.symbol, item]));
+    return fetchBinanceQuotes(symbols, { ...options, metadata });
   }
   return fetchQuotes(symbols, options);
 }
 
+async function fetchProviderQuotes(symbols, options = {}) {
+  const groups = groupSymbolsByProvider(symbols, settings);
+  const batches = await Promise.all([...groups].map(async ([provider, providerSymbols]) => {
+    try {
+      return await fetchQuotesForProvider(provider, providerSymbols, options);
+    } catch (error) {
+      return providerSymbols.map((symbol) => ({
+        ok: false,
+        symbol,
+        error: error.message || String(error),
+        detail: error.detail || null,
+        status: error.status || null,
+        retryAfterMs: Number.isFinite(error.retryAfterMs) ? error.retryAfterMs : null,
+      }));
+    }
+  }));
+  return batches.flat();
+}
+
 function nextProviderRefreshAt(quote, options = {}) {
-  if (settings.dataProvider === "alpaca" || settings.dataProvider === "finnhub") {
+  if (["alpaca", "finnhub", "binance"].includes(quote?.source)) {
     return Number(options.now ?? Date.now()) + Math.max(1, Number(options.refreshMinutes || settings.refreshMinutes)) * 60_000;
   }
   return nextMarketRefreshAt(quote, options);
@@ -1288,7 +1532,6 @@ async function refreshQuotes(options = {}) {
   try {
     const results = await fetchProviderQuotes(dueSymbols, { showExtendedHours: settings.showExtendedHours });
     let successful = 0;
-    let priceChanged = false;
     const alertEvents = [];
     const currentlyVisible = new Set(visibleSymbols());
     for (const result of results) {
@@ -1296,7 +1539,7 @@ async function refreshQuotes(options = {}) {
       if (settings.updatesPaused || !currentlyVisible.has(resultSymbol)) continue;
       if (result.ok) {
         const previous = quotes.get(result.quote.symbol);
-        if (previous && previous.price !== result.quote.price) priceChanged = true;
+        markQuotePulse(result.quote.symbol, previous, result.quote);
         quotes.set(result.quote.symbol, result.quote);
         quoteErrors.delete(result.quote.symbol);
         quoteFailureCounts.delete(result.quote.symbol);
@@ -1312,7 +1555,8 @@ async function refreshQuotes(options = {}) {
       } else {
         const failureCount = (quoteFailureCounts.get(result.symbol) || 0) + 1;
         quoteFailureCounts.set(result.symbol, failureCount);
-        const classified = classifyProviderFailure(settings.dataProvider, result);
+        const failedProvider = providerForSymbol(result.symbol, settings);
+        const classified = classifyProviderFailure(failedProvider, result);
         const retryAt = classified.permanent ? null : Date.now() + retryDelayMs({
           failureCount,
           refreshMinutes: settings.refreshMinutes,
@@ -1327,11 +1571,11 @@ async function refreshQuotes(options = {}) {
           retryAt,
           failureCount,
           permanent: classified.permanent,
+          provider: failedProvider,
         });
       }
     }
     if (successful) lastUpdated = new Date().toISOString();
-    if (priceChanged) animation.pulseUntil = Date.now() + 900;
     applyAlertEvents(alertEvents);
     startProviderStream();
   } catch (error) {
@@ -1351,6 +1595,7 @@ async function refreshQuotes(options = {}) {
         status: error.status || null,
         retryAt,
         failureCount,
+        provider: providerForSymbol(symbol, settings),
       });
     }
   } finally {
@@ -1402,7 +1647,7 @@ function advanceAnimation() {
       render = true;
     }
   }
-  if (settings.pulseOnUpdate && Date.now() < animation.pulseUntil) render = true;
+  if (settings.pulseOnUpdate && activeQuotePulseSymbols().length) render = true;
   if (render) queueDeskBandFrame();
 }
 
@@ -1593,12 +1838,9 @@ function registerIpc() {
     await verifyAlpacaCredentials(credentials);
     await persistAlpacaCredentials(credentials);
     clearProviderMarketStatus("alpaca");
-    if (settings.dataProvider === "alpaca") {
+    if (usesProvider("alpaca")) {
       stopAlpacaStream();
-      quotes.clear();
-      quoteErrors.clear();
-      nextQuoteRefreshAt.clear();
-      quoteFailureCounts.clear();
+      clearProviderQuotes("alpaca");
       await refreshQuotes({ force: true });
     }
     return snapshot();
@@ -1607,11 +1849,10 @@ function registerIpc() {
     stopAlpacaStream();
     clearAlpacaCredentials();
     clearProviderMarketStatus("alpaca");
-    if (settings.dataProvider === "alpaca") {
-      quotes.clear();
-      nextQuoteRefreshAt.clear();
+    if (usesProvider("alpaca")) {
+      clearProviderQuotes("alpaca");
       for (const symbol of visibleSymbols()) {
-        quoteErrors.set(symbol, { message: "Alpaca credentials are not configured.", status: null, retryAt: null, failureCount: 0 });
+        if (providerForSymbol(symbol, settings) === "alpaca") quoteErrors.set(symbol, { message: "Alpaca credentials are not configured.", status: null, retryAt: null, failureCount: 0, provider: "alpaca" });
       }
       updateTray();
     }
@@ -1625,12 +1866,9 @@ function registerIpc() {
     await verifyFinnhubApiKey(apiKey);
     await persistFinnhubApiKey(apiKey);
     clearProviderMarketStatus("finnhub");
-    if (settings.dataProvider === "finnhub") {
+    if (usesProvider("finnhub")) {
       stopFinnhubStream();
-      quotes.clear();
-      quoteErrors.clear();
-      nextQuoteRefreshAt.clear();
-      quoteFailureCounts.clear();
+      clearProviderQuotes("finnhub");
       await refreshQuotes({ force: true });
     }
     return snapshot();
@@ -1639,12 +1877,10 @@ function registerIpc() {
     stopFinnhubStream();
     clearFinnhubApiKey();
     clearProviderMarketStatus("finnhub");
-    if (settings.dataProvider === "finnhub") {
-      quotes.clear();
-      nextQuoteRefreshAt.clear();
-      quoteFailureCounts.clear();
+    if (usesProvider("finnhub")) {
+      clearProviderQuotes("finnhub");
       for (const symbol of visibleSymbols()) {
-        quoteErrors.set(symbol, { message: "Finnhub API key is not configured.", status: null, retryAt: null, failureCount: 0 });
+        if (providerForSymbol(symbol, settings) === "finnhub") quoteErrors.set(symbol, { message: "Finnhub API key is not configured.", status: null, retryAt: null, failureCount: 0, provider: "finnhub" });
       }
       updateTray();
     }
@@ -1722,20 +1958,22 @@ function registerIpc() {
     const symbolsChanged = previous.symbols.join("\0") !== next.symbols.join("\0");
     const visibilityChanged = previous.hiddenSymbols.join("\0") !== next.hiddenSymbols.join("\0");
     const providerChanged = previous.dataProvider !== next.dataProvider;
+    const cryptoProviderChanged = previous.cryptoProvider !== next.cryptoProvider;
+    const routingChanged = providerChanged || cryptoProviderChanged;
     const refreshRequired = previous.showExtendedHours !== next.showExtendedHours
       || symbolsChanged
-      || providerChanged;
+      || routingChanged;
     const resetRequired = symbolsChanged
       || visibilityChanged
-      || providerChanged
+      || routingChanged
       || previous.displayMode !== next.displayMode
       || previous.metricSequence !== next.metricSequence;
     const transitionChanged = previous.transition !== next.transition;
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
     settings = next;
-    if (providerChanged || ((symbolsChanged || visibilityChanged) && ["alpaca", "finnhub"].includes(settings.dataProvider))) stopProviderStreams();
-    if (providerChanged) {
+    if (routingChanged || symbolsChanged || visibilityChanged) stopProviderStreams();
+    if (routingChanged) {
       clearProviderMarketStatus();
       quotes.clear();
       quoteErrors.clear();

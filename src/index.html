@@ -41,6 +41,10 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M4 17l3 3 3-3M14 7h6M14 12h5M14 17h4"/></svg>
               Sort A–Z
             </button>
+            <button class="button secondary" id="sortByTypeButton" type="button" title="Sort by instrument type, then alphabetically">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v4H4V5Zm6 1h10v2H10V6ZM4 10h4v4H4v-4Zm6 1h8v2h-8v-2ZM4 15h4v4H4v-4Zm6 1h6v2h-6v-2Z"/></svg>
+              Type + A–Z
+            </button>
             <button class="button secondary" id="addSymbolButton" type="button" aria-controls="instrumentModal" aria-expanded="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               Add instrument
@@ -51,7 +55,7 @@
         </section>
 
         <div class="refresh-load-warning main-load-warning" id="mainRefreshWarning" role="status" hidden>
-          Frequent one-minute refreshes for 6–10 symbols may trigger Yahoo Finance rate limits. Consider a 2-minute interval.
+          Large Yahoo Finance watchlists refreshed every minute may be rate-limited. WinTicker limits concurrent requests and backs off automatically after a rejection.
         </div>
 
         <section class="watchlist" id="watchlist" aria-label="Tracked instruments"></section>
@@ -152,150 +156,201 @@
           </button>
         </div>
 
-        <div class="settings-list">
-          <div class="settings-section">MARKET DATA</div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Data provider</strong><span id="providerDescription">Choose the source used for live quotes.</span></div>
-            <select id="dataProvider" aria-label="Market data provider">
-              <option value="yahoo">Yahoo Finance · no key</option>
-              <option value="alpaca">Alpaca · free IEX</option>
-              <option value="finnhub">Finnhub Stock · API key</option>
-            </select>
-          </div>
-          <div class="provider-credentials" id="finnhubCredentials" hidden>
-            <div class="provider-heading">
-              <div><strong>Finnhub credentials</strong><span id="finnhubCredentialStatus">Not configured</span></div>
-              <span class="provider-badge" id="finnhubStreamStatus">REST fallback</span>
-            </div>
-            <label class="wide">
-              <span>API Key</span>
-              <input id="finnhubApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Finnhub API key">
-            </label>
-            <p>Stored locally with Windows encryption. WinTicker uses Finnhub REST quotes and its trade WebSocket; no webhook URL is required.</p>
-            <div class="provider-actions">
-              <button class="button secondary" id="finnhubClearButton" type="button">Remove key</button>
-              <button class="button primary" id="finnhubConnectButton" type="button">Verify and save</button>
-            </div>
-          </div>
-          <div class="provider-credentials" id="alpacaCredentials" hidden>
-            <div class="provider-heading">
-              <div><strong>Alpaca credentials</strong><span id="alpacaCredentialStatus">Not configured</span></div>
-              <span class="provider-badge" id="alpacaStreamStatus">REST fallback</span>
-            </div>
-            <label>
-              <span>API Key ID</span>
-              <input id="alpacaKeyId" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Alpaca API Key ID">
-            </label>
-            <label>
-              <span>Secret Key</span>
-              <input id="alpacaSecretKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste the secret shown only once">
-            </label>
-            <p>Stored locally with Windows encryption. Quotes use <code>data.alpaca.markets</code>; the Paper endpoint supplies Alpaca's market clock so WinTicker never calculates exchange hours. WinTicker never exposes the secret after saving.</p>
-            <div class="provider-actions">
-              <button class="button secondary" id="alpacaClearButton" type="button">Remove key</button>
-              <button class="button primary" id="alpacaConnectButton" type="button">Verify and save</button>
-            </div>
-          </div>
-          <div class="setting-row refresh-setting-row">
-            <div class="setting-copy"><strong id="refreshSettingTitle">Refresh quotes</strong><span id="refreshSettingDescription">Choose how often WinTicker requests fresh market data.</span></div>
-            <select id="refreshMinutes" aria-label="Quote refresh interval">
-              <option value="1">Every minute</option>
-              <option value="2">Every 2 minutes</option>
-              <option value="3">Every 3 minutes</option>
-              <option value="5">Every 5 minutes</option>
-              <option value="10">Every 10 minutes</option>
-            </select>
-            <div class="refresh-load-warning settings-load-warning" id="settingsRefreshWarning" role="status" hidden>
-              This frequency is not recommended for 6–10 symbols. Consider refreshing every 2 minutes to reduce the risk of Yahoo Finance rate limiting.
-            </div>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Launch with Windows</strong><span>Start quietly and keep quotes available in the tray.</span></div>
-            <button class="toggle" id="launchAtLogin" type="button" role="switch" aria-label="Launch with Windows" aria-checked="true"><span></span></button>
-          </div>
+        <div class="settings-body">
+          <nav class="settings-nav" aria-label="Settings sections" role="tablist" aria-orientation="vertical">
+            <button class="settings-nav-item active" type="button" role="tab" aria-selected="true" aria-controls="settingsPageData" data-settings-page="data">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg>
+              <span>Data &amp; providers</span>
+            </button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageTicker" data-settings-page="ticker" tabindex="-1">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <span>Ticker &amp; placement</span>
+            </button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageMotion" data-settings-page="motion" tabindex="-1">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 4 14h7l-1 7 9-11h-7l1-7Z"/></svg>
+              <span>Motion</span>
+            </button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageContent" data-settings-page="content" tabindex="-1">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 5 5 0 0 1-5 5h-1.2a1.8 1.8 0 0 1-1.3-3l.3-.3A1.6 1.6 0 0 0 12.7 11H12a3 3 0 0 1 0-6Z"/><circle cx="7.5" cy="10" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="16" cy="9" r="1"/></svg>
+              <span>Content &amp; appearance</span>
+            </button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageBehavior" data-settings-page="behavior" tabindex="-1">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
+              <span>Behavior &amp; startup</span>
+            </button>
+          </nav>
 
-          <div class="settings-section">PLACEMENT</div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Top AppBar</strong><span id="appBarDescription">Show the ticker across the top of the primary monitor and reserve that desktop space.</span></div>
-            <button class="toggle" id="useAppBar" type="button" role="switch" aria-label="Use top AppBar instead of the DeskBand" aria-checked="false"><span></span></button>
-          </div>
+          <div class="settings-content">
+            <section class="settings-page" id="settingsPageData" role="tabpanel" data-settings-panel="data">
+              <div class="settings-page-header"><span class="eyebrow">MARKET DATA</span><h3>Data &amp; providers</h3><p>Choose independent sources for traditional instruments and cryptocurrencies.</p></div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Traditional markets provider</strong><span id="providerDescription">Choose the source for stocks, ETFs, indices, and currencies.</span></div>
+                <select id="dataProvider" aria-label="Traditional markets data provider">
+                  <option value="yahoo">Yahoo Finance · no key</option>
+                  <option value="alpaca">Alpaca · free IEX</option>
+                  <option value="finnhub">Finnhub Stock · API key</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Cryptocurrency provider</strong><span id="cryptoProviderDescription">Binance streams public crypto prices without an API key.</span></div>
+                <select id="cryptoProvider" aria-label="Cryptocurrency data provider">
+                  <option value="binance">Binance · live, no key</option>
+                  <option value="alpaca">Alpaca Crypto · API key</option>
+                  <option value="yahoo">Yahoo Finance · polling</option>
+                </select>
+              </div>
+              <div class="provider-credentials" id="binanceCredentials" hidden>
+                <div class="provider-heading">
+                  <div><strong>Binance public market data</strong><span>No account or API key required</span></div>
+                  <span class="provider-badge" id="binanceStreamStatus">REST fallback</span>
+                </div>
+                <p>WinTicker uses the public Binance Spot WebSocket for live trades and one-second ticker statistics. REST is retained only for startup, recovery, and safety snapshots.</p>
+              </div>
+              <div class="provider-credentials" id="finnhubCredentials" hidden>
+                <div class="provider-heading">
+                  <div><strong>Finnhub credentials</strong><span id="finnhubCredentialStatus">Not configured</span></div>
+                  <span class="provider-badge" id="finnhubStreamStatus">REST fallback</span>
+                </div>
+                <label class="wide">
+                  <span>API Key</span>
+                  <input id="finnhubApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Finnhub API key">
+                </label>
+                <p>Stored locally with Windows encryption. WinTicker uses Finnhub REST quotes and its trade WebSocket; no webhook URL is required.</p>
+                <div class="provider-actions">
+                  <button class="button secondary" id="finnhubClearButton" type="button">Remove key</button>
+                  <button class="button primary" id="finnhubConnectButton" type="button">Verify and save</button>
+                </div>
+              </div>
+              <div class="provider-credentials" id="alpacaCredentials" hidden>
+                <div class="provider-heading">
+                  <div><strong>Alpaca credentials</strong><span id="alpacaCredentialStatus">Not configured</span></div>
+                  <span class="provider-badge" id="alpacaStreamStatus">REST fallback</span>
+                </div>
+                <label>
+                  <span>API Key ID</span>
+                  <input id="alpacaKeyId" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Alpaca API Key ID">
+                </label>
+                <label>
+                  <span>Secret Key</span>
+                  <input id="alpacaSecretKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste the secret shown only once">
+                </label>
+                <p>Stored locally with Windows encryption. Stocks and cryptocurrencies use dedicated endpoints at <code>data.alpaca.markets</code>. The Paper endpoint supplies Alpaca's market clock. WinTicker never exposes the secret after saving.</p>
+                <div class="provider-actions">
+                  <button class="button secondary" id="alpacaClearButton" type="button">Remove key</button>
+                  <button class="button primary" id="alpacaConnectButton" type="button">Verify and save</button>
+                </div>
+              </div>
+              <div class="setting-row refresh-setting-row">
+                <div class="setting-copy"><strong id="refreshSettingTitle">Refresh quotes</strong><span id="refreshSettingDescription">Choose how often WinTicker requests fresh market data.</span></div>
+                <select id="refreshMinutes" aria-label="Quote refresh interval">
+                  <option value="1">Every minute</option>
+                  <option value="2">Every 2 minutes</option>
+                  <option value="3">Every 3 minutes</option>
+                  <option value="5">Every 5 minutes</option>
+                  <option value="10">Every 10 minutes</option>
+                </select>
+                <div class="refresh-load-warning settings-load-warning" id="settingsRefreshWarning" role="status" hidden>
+                  Large Yahoo Finance watchlists may be rate-limited at this frequency. Requests use bounded concurrency and automatic per-symbol backoff.
+                </div>
+              </div>
+            </section>
 
-          <div class="settings-section">MOTION</div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Display mode</strong><span>Rotate cards or run every quote as a continuous tape.</span></div>
-            <select id="displayMode" aria-label="Display mode">
-              <option value="rotate">Rotate</option>
-              <option value="tape">Continuous tape</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Transition</strong><span>Every effect advances only by complete matrix cells.</span></div>
-            <select id="transition" aria-label="Transition">
-              <option value="instant">Instant</option>
-              <option value="vertical">Vertical push</option>
-              <option value="wipe">Column wipe + DOS cursor</option>
-              <option value="dissolve">Dot dissolve</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Motion speed</strong><span>Controls the interval between physical matrix steps.</span></div>
-            <select id="motionSpeed" aria-label="Motion speed">
-              <option value="slow">Slow · 160 ms</option>
-              <option value="classic">Classic · 100 ms</option>
-              <option value="fast">Fast · 60 ms</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Hold time</strong><span>How long a card remains still before the next transition.</span></div>
-            <select id="holdSeconds" aria-label="Hold time">
-              <option value="2">2 seconds</option>
-              <option value="5">5 seconds</option>
-              <option value="8">8 seconds</option>
-              <option value="15">15 seconds</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Scroll direction</strong><span>Direction used by the continuous market tape.</span></div>
-            <select id="scrollDirection" aria-label="Scroll direction">
-              <option value="left">Left</option>
-              <option value="right">Right</option>
-            </select>
-          </div>
-          <div class="settings-section">CONTENT</div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Metric sequence</strong><span>Choose percentage, price, both, or a concise set of market essentials.</span></div>
-            <select id="metricSequence" aria-label="Metric sequence">
-              <option value="percent">Percentage</option>
-              <option value="price">Price</option>
-              <option value="percent-price">Percentage + price</option>
-              <option value="market-details">Market essentials</option>
-            </select>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Show WinTicker prefix</strong><span>Prepend “WT” (WinTicker) before each stock symbol.</span></div>
-            <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show WinTicker prefix" aria-checked="false"><span></span></button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Show extended hours</strong><span>Use premarket and after-hours prices when available.</span></div>
-            <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-label="Show extended hours" aria-checked="true"><span></span></button>
-          </div>
+            <section class="settings-page" id="settingsPageTicker" role="tabpanel" data-settings-panel="ticker" hidden>
+              <div class="settings-page-header"><span class="eyebrow">TICKER</span><h3>Ticker &amp; placement</h3><p>Choose where WinTicker lives and how quotes move through the available space.</p></div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Top AppBar</strong><span id="appBarDescription">Show the ticker across the top of the primary monitor and reserve that desktop space.</span></div>
+                <button class="toggle" id="useAppBar" type="button" role="switch" aria-label="Use top AppBar instead of the DeskBand" aria-checked="false"><span></span></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Display mode</strong><span>Rotate cards or run every quote as a continuous tape.</span></div>
+                <select id="displayMode" aria-label="Display mode">
+                  <option value="rotate">Rotate</option>
+                  <option value="tape">Continuous tape</option>
+                </select>
+              </div>
+            </section>
 
-          <div class="settings-section">BEHAVIOR</div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Pause on hover</strong><span>Freeze the active matrix frame while the pointer is over it.</span></div>
-            <button class="toggle" id="pauseOnHover" type="button" role="switch" aria-label="Pause on hover" aria-checked="true"><span></span></button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Pulse on price update</strong><span>Flash changed values once when fresh market data arrives.</span></div>
-            <button class="toggle" id="pulseOnUpdate" type="button" role="switch" aria-label="Pulse on price update" aria-checked="true"><span></span></button>
-          </div>
-          <div class="setting-row">
-            <div class="setting-copy"><strong>Appearance</strong><span>Match Windows or choose a fixed theme.</span></div>
-            <select id="theme" aria-label="Appearance">
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
+            <section class="settings-page" id="settingsPageMotion" role="tabpanel" data-settings-panel="motion" hidden>
+              <div class="settings-page-header"><span class="eyebrow">ANIMATION</span><h3>Motion</h3><p>Fine-tune transitions and timing while preserving complete dot-matrix cells.</p></div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Transition</strong><span>Every effect advances only by complete matrix cells.</span></div>
+                <select id="transition" aria-label="Transition">
+                  <option value="instant">Instant</option>
+                  <option value="vertical">Vertical push</option>
+                  <option value="wipe">Column wipe + DOS cursor</option>
+                  <option value="dissolve">Dot dissolve</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Motion speed</strong><span>Controls the interval between physical matrix steps.</span></div>
+                <select id="motionSpeed" aria-label="Motion speed">
+                  <option value="slow">Slow · 160 ms</option>
+                  <option value="classic">Classic · 100 ms</option>
+                  <option value="fast">Fast · 60 ms</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Hold time</strong><span>How long a card remains still before the next transition.</span></div>
+                <select id="holdSeconds" aria-label="Hold time">
+                  <option value="2">2 seconds</option>
+                  <option value="5">5 seconds</option>
+                  <option value="8">8 seconds</option>
+                  <option value="15">15 seconds</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Scroll direction</strong><span>Direction used by the continuous market tape.</span></div>
+                <select id="scrollDirection" aria-label="Scroll direction">
+                  <option value="left">Left</option>
+                  <option value="right">Right</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="settings-page" id="settingsPageContent" role="tabpanel" data-settings-panel="content" hidden>
+              <div class="settings-page-header"><span class="eyebrow">PRESENTATION</span><h3>Content &amp; appearance</h3><p>Control the information shown by the ticker and how the application looks.</p></div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Metric sequence</strong><span>Choose percentage, price, both, or a concise set of market essentials.</span></div>
+                <select id="metricSequence" aria-label="Metric sequence">
+                  <option value="percent">Percentage</option>
+                  <option value="price">Price</option>
+                  <option value="percent-price">Percentage + price</option>
+                  <option value="market-details">Market essentials</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Show WinTicker prefix</strong><span>Prepend “WT” (WinTicker) before each stock symbol.</span></div>
+                <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show WinTicker prefix" aria-checked="false"><span></span></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Show extended hours</strong><span>Use premarket and after-hours prices when available.</span></div>
+                <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-label="Show extended hours" aria-checked="true"><span></span></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Appearance</strong><span>Match Windows or choose a fixed theme.</span></div>
+                <select id="theme" aria-label="Appearance">
+                  <option value="system">System</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="settings-page" id="settingsPageBehavior" role="tabpanel" data-settings-panel="behavior" hidden>
+              <div class="settings-page-header"><span class="eyebrow">APPLICATION</span><h3>Behavior &amp; startup</h3><p>Choose how WinTicker responds to activity and when it starts.</p></div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Launch with Windows</strong><span>Start quietly and keep quotes available in the tray.</span></div>
+                <button class="toggle" id="launchAtLogin" type="button" role="switch" aria-label="Launch with Windows" aria-checked="true"><span></span></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Pause on hover</strong><span>Freeze the active matrix frame while the pointer is over it.</span></div>
+                <button class="toggle" id="pauseOnHover" type="button" role="switch" aria-label="Pause on hover" aria-checked="true"><span></span></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Pulse on price update</strong><span>Flash changed values once when fresh market data arrives.</span></div>
+                <button class="toggle" id="pulseOnUpdate" type="button" role="switch" aria-label="Pulse on price update" aria-checked="true"><span></span></button>
+              </div>
+            </section>
           </div>
         </div>
       </section>

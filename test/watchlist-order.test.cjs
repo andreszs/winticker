@@ -11,8 +11,22 @@ const renderer = fs.readFileSync(path.join(root, "src", "renderer.js"), "utf8");
 test("offers explicit alphabetical sorting beside the add action", () => {
   assert.match(html, /id="sortSymbolsButton"[^>]+title="Sort instruments alphabetically"/);
   assert.match(html, /Sort A–Z/);
-  assert.match(renderer, /localeCompare\(right\.dataset\.symbol/);
+  assert.match(renderer, /compareSymbols\(left\.dataset\.symbol, right\.dataset\.symbol\)/);
   assert.match(renderer, /elements\.watchlist\.replaceChildren\(\.\.\.rows\)/);
+});
+
+test("offers type-first sorting in stocks, ETFs, indices, currencies and crypto order", () => {
+  assert.match(html, /id="sortByTypeButton"[^>]+title="Sort by instrument type, then alphabetically"/);
+  assert.match(html, /Type \+ A–Z/);
+  assert.match(renderer, /INSTRUMENT_TYPE_ORDER = Object\.freeze\(\{ equity: 0, etf: 1, index: 2, currency: 3, cryptocurrency: 4 \}\)/);
+  assert.match(renderer, /leftRank - rightRank \|\| compareRowsAlphabetically/);
+  assert.match(renderer, /sortByTypeButton\.addEventListener\("click"/);
+});
+
+test("keeps add and multi-select available without a ten-symbol ceiling", () => {
+  assert.match(renderer, /elements\.addSymbolButton\.disabled = false/);
+  assert.match(renderer, /function pickerCapacity\(\) \{ return state\.picker\.replaceRow \? 1 : Infinity; \}/);
+  assert.doesNotMatch(renderer, /up to 10 instruments|currentSymbols\(\)\.length >= 10/);
 });
 
 test("commits a picker selection only once and rejects symbols already in the watchlist", () => {
@@ -20,6 +34,7 @@ test("commits a picker selection only once and rejects symbols already in the wa
   assert.match(renderer, /elements\.instrumentConfirmButton\.disabled = true;\s+state\.picker\.selected\.clear\(\);/);
   assert.match(renderer, /const existingSymbols = new Set\(currentSymbols\(\)\);/);
   assert.match(renderer, /if \(existingSymbols\.has\(item\.symbol\)\) return false;/);
+  assert.match(renderer, /uniqueSelected\.forEach\(\(item, offset\) => elements\.watchlist\.append/);
 });
 
 test("turns the numbered tile into a hover drag handle", () => {

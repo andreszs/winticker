@@ -15,9 +15,14 @@ test("publishes structured quote failures with retry details", () => {
 
 test("shows quote errors and a live retry countdown in the watchlist", () => {
   assert.match(renderer, /quoteFailures: new Map\(\)/);
-  assert.match(renderer, /HTTP \$\{failure\.errorStatus\}/);
+  assert.match(renderer, /\.replace\(\/\\s\*\\\(HTTP\\s\+\\d\{3\}\\\)\/gi, ""\)/);
   assert.match(renderer, /retry in \$\{minutes\}:/);
   assert.match(renderer, /renderFailureCountdowns\(\)/);
+});
+
+test("keeps HTTP status in the detail dialog and explains when no response exists", () => {
+  assert.match(renderer, /\? `HTTP \$\{httpStatus\}`/);
+  assert.match(renderer, /"No HTTP response received"/);
 });
 
 test("keeps permanent provider errors visible without an automatic retry countdown", () => {

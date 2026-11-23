@@ -28,7 +28,7 @@ test("pausing stops every quote update path while preserving rendered values", (
   assert.match(main, /if \(settings\.updatesPaused\) return snapshot\(\);\s*if \(refreshing\)/);
   assert.match(main, /function startProviderStream\(\) \{\s*if \(settings\.updatesPaused\) return/s);
   assert.match(main, /function scheduleProviderMarketStatusRefresh\(\)[\s\S]+if \(settings\.updatesPaused\) return/);
-  assert.match(main, /const statusForSymbol = await providerMarketStatusResolver\(symbols\);\s*if \(settings\.updatesPaused\) return/);
+  assert.match(main, /const statusForSymbol = await providerMarketStatusResolver\(symbols, settings\.dataProvider\);\s*if \(settings\.updatesPaused\) return/);
   assert.match(main, /const item = await fetchInstrumentDetails\(symbol\);\s*if \(settings\.updatesPaused\) return/);
   assert.match(main, /stopProviderStreams\(\)/);
   assert.match(renderer, /Updates paused · showing the last received prices/);

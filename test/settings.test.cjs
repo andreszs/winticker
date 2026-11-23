@@ -39,6 +39,13 @@ test("accepts Alpaca as a data provider and rejects unknown providers", () => {
   assert.equal(normalizeSettings({ dataProvider: "unknown" }).dataProvider, "yahoo");
 });
 
+test("defaults crypto to Binance and accepts independent crypto providers", () => {
+  assert.equal(normalizeSettings({}).cryptoProvider, "binance");
+  assert.equal(normalizeSettings({ cryptoProvider: "alpaca" }).cryptoProvider, "alpaca");
+  assert.equal(normalizeSettings({ cryptoProvider: "yahoo" }).cryptoProvider, "yahoo");
+  assert.equal(normalizeSettings({ cryptoProvider: "unknown" }).cryptoProvider, "binance");
+});
+
 test("persists normalized metadata only for monitored instruments", () => {
   const settings = normalizeSettings({
     symbols: ["SPY", "7203.T"],
@@ -58,9 +65,9 @@ test("allows only practical one-to-ten-minute refresh intervals", () => {
   assert.equal(normalizeSettings({ refreshMinutes: 30 }).refreshMinutes, DEFAULT_SETTINGS.refreshMinutes);
 });
 
-test("never keeps more than ten monitored symbols", () => {
+test("does not impose an artificial watchlist size limit", () => {
   const symbols = Array.from({ length: 12 }, (_, index) => `SYM${index}`);
-  assert.equal(normalizeSettings({ symbols }).symbols.length, 10);
+  assert.equal(normalizeSettings({ symbols }).symbols.length, 12);
 });
 
 test("uses five seconds unless a supported hold time is selected", () => {

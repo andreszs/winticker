@@ -7,7 +7,7 @@ const state = {
 };
 
 const elements = {
-  watchlist: document.querySelector("#watchlist"), addSymbolButton: document.querySelector("#addSymbolButton"), sortSymbolsButton: document.querySelector("#sortSymbolsButton"),
+  watchlist: document.querySelector("#watchlist"), addSymbolButton: document.querySelector("#addSymbolButton"), sortSymbolsButton: document.querySelector("#sortSymbolsButton"), sortByTypeButton: document.querySelector("#sortByTypeButton"),
   instrumentModal: document.querySelector("#instrumentModal"), instrumentTitle: document.querySelector("#instrumentTitle"),
   instrumentCloseButton: document.querySelector("#instrumentCloseButton"), instrumentSearchInput: document.querySelector("#instrumentSearchInput"),
   instrumentFilters: document.querySelector("#instrumentFilters"), instrumentListTitle: document.querySelector("#instrumentListTitle"),
@@ -24,11 +24,12 @@ const elements = {
   themeToggleButton: document.querySelector("#themeToggleButton"), refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
   saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
-  dataProvider: document.querySelector("#dataProvider"), providerDescription: document.querySelector("#providerDescription"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  dataProvider: document.querySelector("#dataProvider"), providerDescription: document.querySelector("#providerDescription"), cryptoProvider: document.querySelector("#cryptoProvider"), cryptoProviderDescription: document.querySelector("#cryptoProviderDescription"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
   alpacaCredentials: document.querySelector("#alpacaCredentials"), alpacaCredentialStatus: document.querySelector("#alpacaCredentialStatus"), alpacaStreamStatus: document.querySelector("#alpacaStreamStatus"),
   alpacaKeyId: document.querySelector("#alpacaKeyId"), alpacaSecretKey: document.querySelector("#alpacaSecretKey"), alpacaConnectButton: document.querySelector("#alpacaConnectButton"), alpacaClearButton: document.querySelector("#alpacaClearButton"),
   finnhubCredentials: document.querySelector("#finnhubCredentials"), finnhubCredentialStatus: document.querySelector("#finnhubCredentialStatus"), finnhubStreamStatus: document.querySelector("#finnhubStreamStatus"),
   finnhubApiKey: document.querySelector("#finnhubApiKey"), finnhubConnectButton: document.querySelector("#finnhubConnectButton"), finnhubClearButton: document.querySelector("#finnhubClearButton"),
+  binanceCredentials: document.querySelector("#binanceCredentials"), binanceStreamStatus: document.querySelector("#binanceStreamStatus"),
   theme: document.querySelector("#theme"), showTitle: document.querySelector("#showTitle"), useAppBar: document.querySelector("#useAppBar"), appBarDescription: document.querySelector("#appBarDescription"),
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
@@ -43,7 +44,10 @@ let toastTimer = null;
 let searchTimer = null;
 let draggedRow = null;
 let dragStartOrder = "";
+let activeSettingsPage = "data";
 const settingsControls = [...elements.settingsModal.querySelectorAll("select, .toggle")];
+const settingsNavButtons = [...elements.settingsModal.querySelectorAll("[data-settings-page]")];
+const settingsPages = [...elements.settingsModal.querySelectorAll("[data-settings-panel]")];
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
@@ -96,12 +100,18 @@ function priceText(quote) {
 
 function percentText(quote) {
   if (!Number.isFinite(quote?.changePercent)) return "Quote unavailable";
-  return `${quote.changePercent >= 0 ? "+" : ""}${quote.changePercent.toFixed(2)}% today`;
+  const period = String(quote.instrumentType || "").includes("CRYPTO") ? "24h" : "today";
+  return `${quote.changePercent >= 0 ? "+" : ""}${quote.changePercent.toFixed(2)}% ${period}`;
 }
 
 function failureLabel(failure) {
-  if (failure?.permanentError) return failure.error || "Unsupported instrument";
-  return failure?.errorStatus ? `HTTP ${failure.errorStatus}` : failure?.error || "Data error";
+  const raw = String(failure?.error || "Quote unavailable");
+  return raw
+    .replace(/\s*\(HTTP\s+\d{3}\)/gi, "")
+    .replace(/\s+with HTTP\s+\d{3}/gi, "")
+    .replace(/^HTTP\s+\d{3}\s*[:\-–]?\s*/i, "")
+    .replace(/\s{2,}/g, " ")
+    .trim() || "Quote unavailable";
 }
 
 function failureDetail(failure) {
@@ -131,8 +141,11 @@ function openQuoteErrorModal(symbol, returnFocus) {
   state.quoteError = { symbol, returnFocus };
   elements.quoteErrorTitle.textContent = `${symbol} quote error`;
   elements.quoteErrorSymbol.textContent = symbol;
-  elements.quoteErrorProvider.textContent = activeProviderName();
-  elements.quoteErrorStatus.textContent = failure.errorStatus ? `HTTP ${failure.errorStatus}` : "Not supplied";
+  elements.quoteErrorProvider.textContent = providerName(failure.errorProvider, instrumentDetails(symbol).type === "cryptocurrency");
+  const httpStatus = Number(failure.errorStatus);
+  elements.quoteErrorStatus.textContent = Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599
+    ? `HTTP ${httpStatus}`
+    : "No HTTP response received";
   elements.quoteErrorRetry.textContent = failure.permanentError ? "Automatic retries disabled" : "Will retry automatically";
   elements.quoteErrorSummary.textContent = failure.error || failureLabel(failure);
   elements.quoteErrorResponse.textContent = failure.errorDetail || "The provider did not return additional details.";
@@ -190,20 +203,25 @@ function updateSettingsAvailability() {
     ? "Windows 11 does not support DeskBands, so the top AppBar and continuous tape are the only available ticker host and mode."
     : "Show the ticker across the top of the primary monitor, reserve that desktop space, and use continuous tape.";
   const provider = elements.dataProvider.value;
-  const streaming = provider === "alpaca" || provider === "finnhub";
-  elements.alpacaCredentials.hidden = provider !== "alpaca";
+  const cryptoProvider = elements.cryptoProvider.value;
+  const streaming = provider === "alpaca" || provider === "finnhub" || cryptoProvider === "alpaca" || cryptoProvider === "binance";
+  elements.alpacaCredentials.hidden = provider !== "alpaca" && cryptoProvider !== "alpaca";
   elements.finnhubCredentials.hidden = provider !== "finnhub";
+  elements.binanceCredentials.hidden = cryptoProvider !== "binance";
   elements.providerDescription.textContent = ({
-    yahoo: "Global Yahoo Finance quotes without an API key.",
+    yahoo: "Global Yahoo Finance quotes without an API key; refreshed by polling.",
     alpaca: "Alpaca Free streams US stocks and ETFs from IEX.",
-    finnhub: "Finnhub Stock combines REST quotes with a live trade stream.",
-  })[provider] || "Choose the source used for live quotes.";
+    finnhub: "Finnhub Stock combines REST snapshots with a live trade stream.",
+  })[provider] || "Choose the source for traditional markets.";
+  elements.cryptoProviderDescription.textContent = ({
+    binance: "Recommended: public live crypto streams without an API key.",
+    alpaca: "Uses Alpaca's dedicated crypto REST API and WebSocket.",
+    yahoo: "Uses Yahoo Finance polling; no public WebSocket is available.",
+  })[cryptoProvider] || "Choose the cryptocurrency source.";
   elements.refreshSettingTitle.textContent = streaming ? "REST safety refresh" : "Refresh quotes";
-  elements.refreshSettingDescription.textContent = provider === "alpaca"
-    ? "Streaming stays live; this interval reloads a complete IEX snapshot as a safety check."
-    : provider === "finnhub"
-      ? "Streaming stays live; this interval reloads current REST quotes as a safety check."
-      : "Choose how often WinTicker requests fresh market data.";
+  elements.refreshSettingDescription.textContent = streaming
+    ? "Live providers stream continuously; this interval reloads complete REST snapshots for recovery and verification."
+    : "Choose how often WinTicker requests fresh market data.";
 }
 
 function updateRefreshWarnings() {
@@ -211,14 +229,28 @@ function updateRefreshWarnings() {
   const hidden = new Set(state.settings.hiddenSymbols || []);
   const symbolCount = (currentSymbols().length ? currentSymbols() : state.settings.symbols).filter((symbol) => !hidden.has(symbol)).length;
   const minutes = Math.max(1, Number(elements.refreshMinutes.value) || state.settings.refreshMinutes);
-  const shouldWarn = elements.dataProvider.value === "yahoo" && minutes === 1 && symbolCount >= 6;
+  const shouldWarn = (elements.dataProvider.value === "yahoo" || elements.cryptoProvider.value === "yahoo") && minutes === 1 && symbolCount >= 6;
   elements.mainRefreshWarning.hidden = !shouldWarn;
   elements.settingsRefreshWarning.hidden = !shouldWarn;
 }
 
+function selectSettingsPage(page, focus = false) {
+  const selected = settingsNavButtons.find((button) => button.dataset.settingsPage === page) || settingsNavButtons[0];
+  if (!selected) return;
+  activeSettingsPage = selected.dataset.settingsPage;
+  for (const button of settingsNavButtons) {
+    const active = button === selected;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+  }
+  for (const panel of settingsPages) panel.hidden = panel.dataset.settingsPanel !== activeSettingsPage;
+  if (focus) selected.focus();
+}
+
 function openSettings() {
   if (!state.settings) return;
-  renderSettings(); elements.settingsModal.hidden = false;
+  renderSettings(); selectSettingsPage(activeSettingsPage); elements.settingsModal.hidden = false;
   elements.settingsButton.setAttribute("aria-expanded", "true"); elements.settingsCloseButton.focus();
 }
 
@@ -260,6 +292,26 @@ function instrumentDetails(symbol) {
 }
 
 function instrumentName(symbol) { return instrumentDetails(symbol).name; }
+
+const INSTRUMENT_TYPE_ORDER = Object.freeze({ equity: 0, etf: 1, index: 2, currency: 3, cryptocurrency: 4 });
+function compareSymbols(left, right) {
+  return left.localeCompare(right, "en", { sensitivity: "base", numeric: true });
+}
+function compareRowsAlphabetically(left, right) {
+  return compareSymbols(left.dataset.symbol, right.dataset.symbol);
+}
+function compareRowsByType(left, right) {
+  const leftRank = INSTRUMENT_TYPE_ORDER[instrumentDetails(left.dataset.symbol).type] ?? Number.MAX_SAFE_INTEGER;
+  const rightRank = INSTRUMENT_TYPE_ORDER[instrumentDetails(right.dataset.symbol).type] ?? Number.MAX_SAFE_INTEGER;
+  return leftRank - rightRank || compareRowsAlphabetically(left, right);
+}
+function rowsMatchOrder(rows, sorted) {
+  return rows.every((row, index) => row === sorted[index]);
+}
+function sortWatchlist(compare) {
+  const rows = [...elements.watchlist.children].sort(compare);
+  elements.watchlist.replaceChildren(...rows); renumberRows(); updateAddAvailability(); setDirty();
+}
 
 function moveRowWithKeyboard(row, direction) {
   const rows = [...elements.watchlist.children];
@@ -352,10 +404,12 @@ function renumberRows() {
   });
 }
 function updateAddAvailability() {
-  const symbols = currentSymbols();
-  elements.addSymbolButton.disabled = symbols.length >= 10;
-  const sorted = [...symbols].sort((left, right) => left.localeCompare(right, "en", { sensitivity: "base", numeric: true }));
-  elements.sortSymbolsButton.disabled = symbols.length < 2 || symbols.every((symbol, index) => symbol === sorted[index]);
+  const rows = [...elements.watchlist.children];
+  elements.addSymbolButton.disabled = false;
+  const alphabetic = [...rows].sort(compareRowsAlphabetically);
+  const byType = [...rows].sort(compareRowsByType);
+  elements.sortSymbolsButton.disabled = rows.length < 2 || rowsMatchOrder(rows, alphabetic);
+  elements.sortByTypeButton.disabled = rows.length < 2 || rowsMatchOrder(rows, byType);
   updateRefreshWarnings();
 }
 function renderWatchlist() {
@@ -407,7 +461,7 @@ function refreshAlertDecorations() {
 function renderAlertList() {
   const symbolAlerts = state.alerts.filter((alert) => alert.symbol === state.alertEditor.symbol);
   elements.alertCount.textContent = `${symbolAlerts.length} alert${symbolAlerts.length === 1 ? "" : "s"}`;
-  elements.alertPollNote.textContent = `Evaluated with every quote refresh · current interval ${state.settings.refreshMinutes} min.`;
+  elements.alertPollNote.textContent = `Evaluated with every live update when available, or each refresh · REST interval ${state.settings.refreshMinutes} min.`;
   if (!symbolAlerts.length) {
     elements.alertList.innerHTML = '<div class="alert-empty">No alerts configured for this instrument.</div>';
     return;
@@ -489,14 +543,11 @@ async function deleteAlert(id) {
   catch (error) { showToast(error.message || String(error), "error"); }
 }
 
-function pickerCapacity() { return state.picker.replaceRow ? 1 : Math.max(0, 10 - currentSymbols().length); }
+function pickerCapacity() { return state.picker.replaceRow ? 1 : Infinity; }
 function resultAlreadyTracked(symbol) { const replaced = state.picker.replaceRow?.dataset.symbol; return currentSymbols().includes(symbol) && symbol !== replaced; }
 function resultIsCurrent(symbol) { return state.picker.replaceRow?.dataset.symbol === symbol; }
-function providerSupportsInstrument(item, provider = state.settings?.dataProvider) {
-  return !(provider === "finnhub" && item.type === "cryptocurrency");
-}
+function providerSupportsInstrument() { return true; }
 function providerRestrictionText(item) {
-  if (state.settings?.dataProvider === "finnhub" && item.type === "cryptocurrency") return "Not supported by Finnhub Stock";
   return "Not supported by the active provider";
 }
 function filteredPickerItems() {
@@ -507,16 +558,16 @@ function filteredPickerItems() {
 
 function renderPickerSelection() {
   const count = state.picker.selected.size; const capacity = pickerCapacity();
-  const restrictedCrypto = state.settings?.dataProvider === "finnhub" && state.picker.filter === "cryptocurrency";
+  const restrictedCrypto = false;
   elements.instrumentConfirmButton.disabled = count === 0;
   elements.instrumentConfirmButton.textContent = state.picker.replaceRow ? "Replace symbol" : `Add selected${count ? ` (${count})` : ""}`;
   elements.instrumentSelectionSummary.textContent = state.picker.replaceRow
     ? count ? "Ready to replace this instrument"
       : restrictedCrypto ? "Finnhub Stock does not support cryptocurrencies in WinTicker"
         : "Select a replacement instrument"
-    : count ? `${count} selected · ${capacity - count} slot${capacity - count === 1 ? "" : "s"} left`
+    : count ? `${count} selected · no watchlist limit`
       : restrictedCrypto ? "Finnhub Stock does not support cryptocurrencies in WinTicker"
-        : `${capacity} slot${capacity === 1 ? "" : "s"} available`;
+        : "No watchlist limit";
 }
 
 function renderPickerResults() {
@@ -550,7 +601,7 @@ function togglePickerSelection(symbol) {
     const item = state.picker.items.find((candidate) => candidate.symbol === symbol); if (!item) return;
     if (resultIsCurrent(symbol) || resultAlreadyTracked(symbol) || !providerSupportsInstrument(item)) return;
     if (state.picker.replaceRow) state.picker.selected.clear();
-    if (state.picker.selected.size >= pickerCapacity()) return showToast("The watchlist can contain up to 10 instruments.", "error");
+    if (Number.isFinite(pickerCapacity()) && state.picker.selected.size >= pickerCapacity()) return;
     state.picker.selected.set(symbol, item);
   }
   renderPickerResults();
@@ -573,7 +624,6 @@ async function loadPickerItems(query = "") {
 }
 
 function openInstrumentPicker(replaceRow = null, returnFocus = elements.addSymbolButton) {
-  if (!replaceRow && currentSymbols().length >= 10) return;
   clearTimeout(searchTimer);
   Object.assign(state.picker, { items: [], filter: "all", query: "", loading: true, replaceRow, returnFocus }); state.picker.selected.clear();
   elements.instrumentTitle.textContent = replaceRow ? `Replace ${replaceRow.dataset.symbol}` : "Add instruments";
@@ -608,13 +658,13 @@ function confirmPickerSelection() {
     row.replaceWith(replacement); state.picker.returnFocus = replacement.querySelector(".symbol-button");
   } else {
     const start = elements.watchlist.children.length;
-    uniqueSelected.slice(0, pickerCapacity()).forEach((item, offset) => elements.watchlist.append(createStockRow(item.symbol, start + offset)));
+    uniqueSelected.forEach((item, offset) => elements.watchlist.append(createStockRow(item.symbol, start + offset)));
   }
   renumberRows(); updateAddAvailability(); setDirty(); closeInstrumentPicker();
 }
 
 function renderSettings() {
-  elements.dataProvider.value = state.settings.dataProvider || "yahoo"; elements.refreshMinutes.value = String(state.settings.refreshMinutes); elements.theme.value = state.settings.theme;
+  elements.dataProvider.value = state.settings.dataProvider || "yahoo"; elements.cryptoProvider.value = state.settings.cryptoProvider || "binance"; elements.refreshMinutes.value = String(state.settings.refreshMinutes); elements.theme.value = state.settings.theme;
   for (const [control, enabled] of [[elements.launchAtLogin, state.settings.launchAtLogin], [elements.useAppBar, state.settings.useAppBar], [elements.showTitle, state.settings.showTitle], [elements.showExtendedHours, state.settings.showExtendedHours], [elements.pauseOnHover, state.settings.pauseOnHover], [elements.pulseOnUpdate, state.settings.pulseOnUpdate]]) {
     control.classList.toggle("on", enabled); control.setAttribute("aria-checked", String(enabled));
   }
@@ -623,16 +673,19 @@ function renderSettings() {
   elements.metricSequence.value = state.settings.metricSequence;
   const alpaca = state.providerCredentials?.alpaca || {};
   elements.alpacaCredentialStatus.textContent = alpaca.configured ? `Encrypted key ${alpaca.keyHint}` : "Not configured";
-  elements.alpacaStreamStatus.textContent = alpaca.streamState === "live" ? "Live stream" : alpaca.streamState === "connecting" ? "Connecting…" : "REST fallback";
-  elements.alpacaStreamStatus.classList.toggle("live", alpaca.streamState === "live");
+  elements.alpacaStreamStatus.textContent = alpaca.streamState === "live" ? "Live stream" : alpaca.streamState === "partial" ? "Partially live" : alpaca.streamState === "connecting" ? "Connecting…" : alpaca.streamState === "error" ? "Reconnecting…" : "REST fallback";
+  elements.alpacaStreamStatus.classList.toggle("live", ["live", "partial"].includes(alpaca.streamState));
   elements.alpacaKeyId.value = ""; elements.alpacaSecretKey.value = "";
   elements.alpacaClearButton.hidden = !alpaca.configured;
   const finnhub = state.providerCredentials?.finnhub || {};
   elements.finnhubCredentialStatus.textContent = finnhub.configured ? `Encrypted key ${finnhub.keyHint}` : "Not configured";
-  elements.finnhubStreamStatus.textContent = finnhub.streamState === "live" ? "Live stream" : finnhub.streamState === "connecting" ? "Connecting…" : "REST fallback";
+  elements.finnhubStreamStatus.textContent = finnhub.streamState === "live" ? "Live stream" : finnhub.streamState === "connecting" ? "Connecting…" : finnhub.streamState === "error" ? "Reconnecting…" : "REST fallback";
   elements.finnhubStreamStatus.classList.toggle("live", finnhub.streamState === "live");
   elements.finnhubApiKey.value = "";
   elements.finnhubClearButton.hidden = !finnhub.configured;
+  const binance = state.providerCredentials?.binance || {};
+  elements.binanceStreamStatus.textContent = binance.streamState === "live" ? "Live stream" : binance.streamState === "connecting" ? "Connecting…" : binance.streamState === "error" ? "Reconnecting…" : "REST fallback";
+  elements.binanceStreamStatus.classList.toggle("live", binance.streamState === "live");
   updateSettingsAvailability(); applyTheme(state.settings.theme); renderThemeToggle(state.settings.theme);
   updateRefreshWarnings();
 }
@@ -640,7 +693,7 @@ function renderSettings() {
 function settingsPayload(symbols) {
   const instruments = symbols.map((symbol) => instrumentDetails(symbol));
   const hiddenSymbols = (state.settings.hiddenSymbols || []).filter((symbol) => symbols.includes(symbol));
-  return { symbols, hiddenSymbols, instruments, dataProvider: elements.dataProvider.value, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
+  return { symbols, hiddenSymbols, instruments, dataProvider: elements.dataProvider.value, cryptoProvider: elements.cryptoProvider.value, rotationSeconds: 5, refreshMinutes: Number(elements.refreshMinutes.value), launchAtLogin: elements.launchAtLogin.classList.contains("on"),
     updatesPaused: state.settings.updatesPaused === true,
     useAppBar: elements.useAppBar.classList.contains("on"),
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
@@ -736,14 +789,29 @@ function renderFooterMessage(kind, message, releaseUrl = null) {
   elements.updateDownload.dataset.url = releaseUrl || "";
 }
 
+function providerName(provider, crypto = false) {
+  if (provider === "binance") return "Binance Crypto";
+  if (provider === "alpaca") return crypto ? "Alpaca Crypto" : "Alpaca IEX";
+  return ({ yahoo: "Yahoo Finance", finnhub: "Finnhub Stock" })[provider] || "Market data";
+}
+
+function activeProviderRoutes() {
+  const hidden = new Set(state.settings?.hiddenSymbols || []);
+  const symbols = (currentSymbols().length ? currentSymbols() : state.settings?.symbols || []).filter((symbol) => !hidden.has(symbol));
+  const routes = [];
+  if (symbols.some((symbol) => instrumentDetails(symbol).type !== "cryptocurrency")) routes.push({ provider: state.settings?.dataProvider, crypto: false });
+  if (symbols.some((symbol) => instrumentDetails(symbol).type === "cryptocurrency")) routes.push({ provider: state.settings?.cryptoProvider, crypto: true });
+  return routes.filter((route) => route.provider);
+}
+
 function activeProviderName() {
-  return ({ yahoo: "Yahoo Finance", alpaca: "Alpaca IEX", finnhub: "Finnhub Stock" })[state.settings?.dataProvider] || "Market data";
+  const routes = activeProviderRoutes();
+  if (!routes.length) return providerName(state.settings?.dataProvider);
+  return routes.map((route) => providerName(route.provider, route.crypto)).join(" + ");
 }
 
 function activeProviderStreams() {
-  const provider = state.settings?.dataProvider;
-  return (provider === "alpaca" || provider === "finnhub")
-    && state.providerCredentials?.[provider]?.streamState === "live";
+  return activeProviderRoutes().some((route) => ["live", "partial"].includes(state.providerCredentials?.[route.provider]?.streamState));
 }
 
 function renderRefreshTiming() {
@@ -773,7 +841,7 @@ function renderRefreshTiming() {
   const seconds = String(totalSeconds % 60).padStart(2, "0");
   const source = activeProviderName();
   const live = activeProviderStreams() ? " · Streaming live" : "";
-  const nextRefreshLabel = ["alpaca", "finnhub"].includes(state.settings?.dataProvider) ? "Next REST snapshot" : "Next refresh";
+  const nextRefreshLabel = activeProviderStreams() ? "Next REST snapshot" : "Next refresh";
   renderFooterMessage("idle", `Market data from ${source}${live} · ${updated} · ${nextRefreshLabel} in ${minutes}:${seconds}`);
 }
 
@@ -832,9 +900,9 @@ function applySnapshot(snapshot, preserveForm = false) {
 
 elements.addSymbolButton.addEventListener("click", (event) => openInstrumentPicker(null, event.currentTarget));
 elements.sortSymbolsButton.addEventListener("click", () => {
-  const rows = [...elements.watchlist.children].sort((left, right) => left.dataset.symbol.localeCompare(right.dataset.symbol, "en", { sensitivity: "base", numeric: true }));
-  elements.watchlist.replaceChildren(...rows); renumberRows(); updateAddAvailability(); setDirty();
+  sortWatchlist(compareRowsAlphabetically);
 });
+elements.sortByTypeButton.addEventListener("click", () => sortWatchlist(compareRowsByType));
 elements.instrumentCloseButton.addEventListener("click", closeInstrumentPicker); elements.instrumentConfirmButton.addEventListener("click", confirmPickerSelection);
 elements.instrumentModal.addEventListener("mousedown", (event) => { if (event.target === elements.instrumentModal) closeInstrumentPicker(); });
 elements.instrumentSearchInput.addEventListener("input", () => {
@@ -858,6 +926,19 @@ elements.quoteErrorModal.addEventListener("mousedown", (event) => { if (event.ta
 
 elements.settingsButton.addEventListener("click", openSettings); elements.settingsCloseButton.addEventListener("click", closeSettings);
 elements.settingsModal.addEventListener("mousedown", (event) => { if (event.target === elements.settingsModal) closeSettings(); });
+settingsNavButtons.forEach((button, index) => {
+  button.addEventListener("click", () => selectSettingsPage(button.dataset.settingsPage));
+  button.addEventListener("keydown", (event) => {
+    let nextIndex = null;
+    if (["ArrowDown", "ArrowRight"].includes(event.key)) nextIndex = (index + 1) % settingsNavButtons.length;
+    if (["ArrowUp", "ArrowLeft"].includes(event.key)) nextIndex = (index - 1 + settingsNavButtons.length) % settingsNavButtons.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = settingsNavButtons.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    selectSettingsPage(settingsNavButtons[nextIndex].dataset.settingsPage, true);
+  });
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (!elements.quoteErrorModal.hidden) closeQuoteErrorModal();
@@ -867,9 +948,10 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-[elements.dataProvider, elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.metricSequence]
+[elements.dataProvider, elements.cryptoProvider, elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.metricSequence]
   .forEach((control) => control.addEventListener("change", saveModalSettings));
 elements.dataProvider.addEventListener("change", () => { updateSettingsAvailability(); updateRefreshWarnings(); });
+elements.cryptoProvider.addEventListener("change", () => { updateSettingsAvailability(); updateRefreshWarnings(); });
 elements.refreshMinutes.addEventListener("change", updateRefreshWarnings);
 elements.displayMode.addEventListener("change", () => { updateSettingsAvailability(); void saveModalSettings(); });
 elements.theme.addEventListener("change", () => { applyTheme(elements.theme.value); renderThemeToggle(elements.theme.value); void saveModalSettings(); });

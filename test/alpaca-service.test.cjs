@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   applyAlpacaStreamEvent,
+  fetchAlpacaCryptoSnapshots,
   fetchAlpacaMarketClock,
   fetchAlpacaSnapshots,
   parseAlpacaSnapshot,
@@ -45,6 +46,22 @@ test("loads multiple Alpaca symbols in one REST request", async () => {
   assert.equal(results[1].quote.price, 420);
 });
 
+test("uses Alpaca's dedicated crypto REST endpoint and slash symbols", async () => {
+  let requestedUrl = "";
+  const results = await fetchAlpacaCryptoSnapshots(["BTC-USD"], { keyId: "key", secretKey: "secret" }, {
+    fetchImpl: async (url) => {
+      requestedUrl = String(url);
+      return { ok: true, json: async () => ({ snapshots: { "BTC/USD": snapshot } }) };
+    },
+  });
+  assert.match(requestedUrl, /\/v1beta3\/crypto\/us\/snapshots/);
+  assert.equal(new URL(requestedUrl).searchParams.get("symbols"), "BTC/USD");
+  assert.equal(results[0].quote.symbol, "BTC-USD");
+  assert.equal(results[0].quote.providerSymbol, "BTC/USD");
+  assert.equal(results[0].quote.instrumentType, "CRYPTOCURRENCY");
+  assert.equal(results[0].quote.marketState, "REGULAR");
+});
+
 test("applies pushed Alpaca trades without consuming another REST request", () => {
   const quote = parseAlpacaSnapshot("AAPL", snapshot);
   const updated = applyAlpacaStreamEvent(quote, { T: "t", S: "AAPL", p: 215 }, new Date("2026-11-21T15:00:01Z"));
@@ -79,6 +96,18 @@ test("isolates an invalid symbol when Alpaca rejects a mixed batch", async () =>
   assert.equal(results[0].quote.symbol, "CVX");
   assert.equal(results[1].ok, false);
   assert.equal(results[1].symbol, "RELIANCE.NS");
+  assert.equal(results[1].status, 400);
+  assert.equal(results[1].providerLabel, "Alpaca IEX");
+});
+
+test("reports HTTP 200 when Alpaca accepts a symbol request but returns no snapshot", async () => {
+  const [result] = await fetchAlpacaSnapshots(["RELIANCE.NS"], { keyId: "key", secretKey: "secret" }, {
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 200);
+  assert.equal(result.providerLabel, "Alpaca IEX");
+  assert.match(result.detail, /No Alpaca quote data returned/);
 });
 
 test("loads Alpaca's provider-reported market phase from the v3 clock", async () => {

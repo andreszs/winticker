@@ -6,9 +6,9 @@ const path = require("node:path");
 const renderer = fs.readFileSync(path.join(__dirname, "..", "src", "renderer.js"), "utf8");
 const css = fs.readFileSync(path.join(__dirname, "..", "src", "styles.css"), "utf8");
 
-test("prevents selecting cryptocurrencies while Finnhub Stock is active", () => {
-  assert.match(renderer, /provider === "finnhub" && item\.type === "cryptocurrency"/);
-  assert.match(renderer, /Finnhub Stock does not support cryptocurrencies in WinTicker/);
+test("routes cryptocurrencies independently from the traditional-market provider", () => {
+  assert.match(renderer, /cryptoProvider: elements\.cryptoProvider\.value/);
+  assert.match(renderer, /function providerSupportsInstrument\(\) \{ return true; \}/);
   assert.match(renderer, /!providerSupportsInstrument\(item\)\) return/);
 });
 

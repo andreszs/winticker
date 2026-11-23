@@ -15,8 +15,8 @@ test("caches provider status per exchange and schedules its own refresh", () => 
 
 test("does not spend status calls on rejected or hidden instruments", () => {
   assert.match(main, /const quotedSymbols = results\.filter\(\(result\) => result\.ok\)/);
-  assert.match(main, /const symbols = visibleSymbols\(\)\.filter\(\(symbol\) => quotes\.has\(symbol\)\)/);
-  assert.match(main, /providerMarketStatusResolver\(symbols\)/);
+  assert.match(main, /const symbols = visibleSymbols\(\)\.filter\(\(symbol\) => !isCryptoSymbol\(symbol, settings\) && quotes\.has\(symbol\)\)/);
+  assert.match(main, /providerMarketStatusResolver\(symbols, settings\.dataProvider\)/);
 });
 
 test("applies only provider-reported state and never checks the PC clock hour", () => {

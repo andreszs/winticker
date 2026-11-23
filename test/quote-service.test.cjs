@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fetchQuotes, parseYahooQuote } = require("../lib/quote-service.cjs");
+const { fetchQuotes, parseYahooQuote, YAHOO_MAX_CONCURRENCY } = require("../lib/quote-service.cjs");
 
 test("parses a Yahoo chart response and calculates daily change", () => {
   const quote = parseYahooQuote("AAPL", {
@@ -75,4 +75,26 @@ test("preserves HTTP status and Retry-After metadata for scheduling", async () =
   assert.equal(result.ok, false);
   assert.equal(result.status, 429);
   assert.equal(result.retryAfterMs, 120_000);
+});
+
+test("bounds concurrent Yahoo requests without dropping instruments", async () => {
+  let active = 0;
+  let peak = 0;
+  const symbols = Array.from({ length: 19 }, (_, index) => `SYM${index}`);
+  const results = await fetchQuotes(symbols, {
+    fetchImpl: async (url) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      active -= 1;
+      const symbol = decodeURIComponent(new URL(url).pathname.split("/").pop());
+      return {
+        ok: true,
+        json: async () => ({ chart: { result: [{ meta: { regularMarketPrice: 100, shortName: symbol } }] } }),
+      };
+    },
+  });
+  assert.equal(results.length, symbols.length);
+  assert.equal(results.every((result) => result.ok), true);
+  assert.equal(peak, YAHOO_MAX_CONCURRENCY);
 });

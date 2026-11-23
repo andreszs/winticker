@@ -26,7 +26,8 @@ test("persists visibility through the isolated Electron bridge", () => {
 test("filters hidden symbols out of refreshes, streams, status, alerts, and ticker items", () => {
   assert.match(main, /function visibleSymbols\(source = settings\)/);
   assert.match(main, /const dueSymbols = visibleSymbols\(\)\.filter/);
-  assert.equal((main.match(/const symbols = visibleSymbols\(\)\.filter\(\(symbol\) => quotes\.has\(symbol\)\)/g) || []).length, 3);
+  assert.match(main, /function symbolsForProvider\(provider, crypto = null\)/);
+  assert.match(main, /visibleSymbols\(\)\.filter\(\(symbol\) => providerForSymbol\(symbol, settings\) === provider/);
   assert.match(main, /return symbols\.flatMap/);
   assert.match(main, /const visible = new Set\(visibleSymbols\(\)\);\s*return alerts\.filter/s);
 });

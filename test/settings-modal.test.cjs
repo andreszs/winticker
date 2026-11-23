@@ -40,8 +40,21 @@ test("forces continuous tape and disables the mode selector while AppBar is acti
 test("matches the reference modal geometry and backdrop treatment", () => {
   assert.match(css, /\.modal-backdrop \{[^}]+backdrop-filter: blur\(7px\)/s);
   assert.match(css, /\.modal \{[^}]+border-radius: 17px/s);
-  assert.match(css, /\.settings-modal \{[^}]+width: min\(540px, 100%\)/s);
+  assert.match(css, /\.settings-modal \{[^}]+width: min\(840px, 100%\)/s);
+  assert.match(css, /\.settings-body \{[^}]+grid-template-columns: 190px minmax\(0, 1fr\)/s);
   assert.match(css, /\.setting-row \{[^}]+min-height: 66px/s);
+});
+
+test("organizes growing settings into a fixed vertical section navigator", () => {
+  for (const page of ["data", "ticker", "motion", "content", "behavior"]) {
+    assert.match(html, new RegExp(`data-settings-page="${page}"`));
+    assert.match(html, new RegExp(`data-settings-panel="${page}"`));
+  }
+  assert.match(html, /class="settings-nav"[^>]+role="tablist"/);
+  assert.match(css, /\.settings-nav \{[^}]+border-right: 1px solid var\(--line\)/s);
+  assert.match(css, /\.settings-page \{[^}]+overflow-y: auto/s);
+  assert.match(renderer, /function selectSettingsPage\(page, focus = false\)/);
+  assert.match(renderer, /\["ArrowDown", "ArrowRight"\]/);
 });
 
 test("never allows the main window to overflow horizontally", () => {

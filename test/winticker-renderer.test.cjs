@@ -349,6 +349,22 @@ test("keeps matrix brightness at the standard level", () => {
   assert.match(dim, /opacity="0.16"/);
 });
 
+test("isolates the update pulse to the quote whose price changed", () => {
+  const item = { quote, symbol: "CVX", metric: "1.25%" };
+  const baseline = renderAnimatedDeskBandSvg({ current: item, next: item, theme: "dark" });
+  const bitcoinPulse = renderAnimatedDeskBandSvg({ current: item, next: item, theme: "dark", pulseSymbols: ["BTC-USD"] });
+  const cvxPulse = renderAnimatedDeskBandSvg({ current: item, next: item, theme: "dark", pulseSymbols: ["CVX"] });
+  assert.equal(bitcoinPulse, baseline);
+  assert.notEqual(cvxPulse, baseline);
+
+  const bitcoin = { quote: { ...quote, symbol: "BTC-USD" }, symbol: "BTC-USD", metric: "1.40%" };
+  const tapeBaseline = buildTapeStrip({ items: [item, bitcoin], theme: "dark" }).svg;
+  const tapeBitcoinPulse = buildTapeStrip({ items: [item, bitcoin], theme: "dark", pulseSymbols: ["BTC-USD"] }).svg;
+  const tapeUnrelatedPulse = buildTapeStrip({ items: [item, bitcoin], theme: "dark", pulseSymbols: ["NVDA"] }).svg;
+  assert.notEqual(tapeBitcoinPulse, tapeBaseline);
+  assert.equal(tapeUnrelatedPulse, tapeBaseline);
+});
+
 test("renders a fixed matrix bell and alternating alert colors", () => {
   const first = renderAnimatedDeskBandSvg({
     current: { quote, symbol: "AAPL", metric: "$205.00", alertActive: true, alertId: "alert-12345678" },
