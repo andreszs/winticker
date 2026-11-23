@@ -32,10 +32,10 @@ test("checks GitHub releases through the isolated Electron bridge", () => {
   assert.match(renderer, /id="updateDownload"|elements\.updateDownload/);
 });
 
-test("keeps watchlist save and close actions outside the status bar", () => {
+test("keeps the close action outside the status bar and omits manual watchlist saving", () => {
   const actions = html.match(/<div class="watchlist-actions">([\s\S]*?)<\/div>/)?.[1] || "";
   const footer = html.match(/<footer>([\s\S]*?)<\/footer>/)?.[1] || "";
   assert.match(actions, /id="closeButton"/);
-  assert.match(actions, /id="saveButton"/);
-  assert.doesNotMatch(footer, /id="closeButton"|id="saveButton"/);
+  assert.doesNotMatch(html, /id="saveButton"|Save changes/);
+  assert.doesNotMatch(footer, /id="closeButton"/);
 });

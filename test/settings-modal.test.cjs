@@ -80,8 +80,8 @@ test("shows a live minute-and-second countdown to the next scheduled refresh", (
   assert.match(renderer, /state\.nextRefreshAt = snapshot\.nextRefreshAt/);
 });
 
-test("saves modal settings immediately without committing an edited watchlist", () => {
-  assert.match(renderer, /saveSettings\(settingsPayload\(\[\.\.\.state\.settings\.symbols\]\)\)/);
+test("saves modal settings immediately with the current auto-saved watchlist", () => {
+  assert.match(renderer, /saveSettings\(settingsPayload\(currentSymbols\(\)\)\)/);
   assert.match(renderer, /elements\.settingsButton\.addEventListener\("click", openSettings\)/);
   assert.match(renderer, /event\.key === "Escape"/);
 });

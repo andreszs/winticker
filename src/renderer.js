@@ -1,6 +1,6 @@
 const state = {
   settings: null, appBarPlatform: {}, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
-  refreshing: false, dirty: false, settingsSaving: false, appVersion: null, updateStatus: null,
+  refreshing: false, watchlistSaving: false, settingsSaving: false, appVersion: null, updateStatus: null,
   alertEditor: { symbol: null, editingId: null, returnFocus: null },
   quoteError: { symbol: null, returnFocus: null },
   picker: { items: [], selected: new Map(), filter: "all", query: "", loading: false, replaceRow: null, returnFocus: null, requestId: 0 },
@@ -23,7 +23,7 @@ const elements = {
   quoteErrorStatus: document.querySelector("#quoteErrorStatus"), quoteErrorRetry: document.querySelector("#quoteErrorRetry"), quoteErrorSummary: document.querySelector("#quoteErrorSummary"), quoteErrorResponse: document.querySelector("#quoteErrorResponse"),
   themeToggleButton: document.querySelector("#themeToggleButton"), refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
-  saveButton: document.querySelector("#saveButton"), closeButton: document.querySelector("#closeButton"),
+  closeButton: document.querySelector("#closeButton"),
   dataProvider: document.querySelector("#dataProvider"), providerDescription: document.querySelector("#providerDescription"), cryptoProvider: document.querySelector("#cryptoProvider"), cryptoProviderDescription: document.querySelector("#cryptoProviderDescription"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
   alpacaCredentials: document.querySelector("#alpacaCredentials"), alpacaCredentialStatus: document.querySelector("#alpacaCredentialStatus"), alpacaStreamStatus: document.querySelector("#alpacaStreamStatus"),
   alpacaKeyId: document.querySelector("#alpacaKeyId"), alpacaSecretKey: document.querySelector("#alpacaSecretKey"), alpacaConnectButton: document.querySelector("#alpacaConnectButton"), alpacaClearButton: document.querySelector("#alpacaClearButton"),
@@ -176,12 +176,6 @@ function bindQuoteErrorDetail(detail, symbol, failure) {
   };
 }
 
-function setDirty(dirty = true) {
-  state.dirty = dirty;
-  elements.saveButton.textContent = dirty ? "Save changes" : "Saved";
-  elements.saveButton.disabled = !dirty;
-}
-
 function setSettingsBusy(busy) {
   state.settingsSaving = busy;
   settingsControls.forEach((control) => { control.disabled = busy; });
@@ -310,7 +304,7 @@ function rowsMatchOrder(rows, sorted) {
 }
 function sortWatchlist(compare) {
   const rows = [...elements.watchlist.children].sort(compare);
-  elements.watchlist.replaceChildren(...rows); renumberRows(); updateAddAvailability(); setDirty();
+  elements.watchlist.replaceChildren(...rows); renumberRows(); updateAddAvailability(); void saveWatchlist();
 }
 
 function moveRowWithKeyboard(row, direction) {
@@ -320,8 +314,9 @@ function moveRowWithKeyboard(row, direction) {
   if (!target) return;
   if (direction < 0) target.before(row);
   else target.after(row);
-  renumberRows(); updateAddAvailability(); setDirty();
+  renumberRows(); updateAddAvailability();
   row.querySelector(".drag-handle").focus();
+  void saveWatchlist();
 }
 
 function finishRowDrag() {
@@ -330,7 +325,12 @@ function finishRowDrag() {
   draggedRow.classList.remove("dragging");
   draggedRow = null; dragStartOrder = "";
   renumberRows(); updateAddAvailability();
-  if (changed) setDirty();
+  if (changed) void saveWatchlist();
+}
+
+function confirmAlertRemoval(symbol, action) {
+  const count = state.alerts.filter((alert) => alert.symbol === symbol).length;
+  return !count || confirm(`${action} ${symbol} will also delete ${count} alert${count === 1 ? "" : "s"}. Continue?`);
 }
 
 function createStockRow(symbol, index) {
@@ -375,15 +375,16 @@ function createStockRow(symbol, index) {
   row.addEventListener("drop", (event) => { event.preventDefault(); finishRowDrag(); });
   row.querySelector(".remove-button").addEventListener("click", () => {
     if (elements.watchlist.children.length <= 1) return showToast("WinTicker needs at least one instrument.", "error");
-    row.remove(); renumberRows(); updateAddAvailability(); setDirty();
+    if (!confirmAlertRemoval(symbol, "Removing")) return;
+    row.remove(); renumberRows(); updateAddAvailability(); void saveWatchlist();
   });
   return row;
 }
 
 async function toggleSymbolVisibility(row, button) {
   const symbol = row.dataset.symbol;
-  if (state.dirty || !state.settings.symbols.includes(symbol)) {
-    showToast("Save watchlist changes before changing ticker visibility.", "error");
+  if (!state.settings.symbols.includes(symbol)) {
+    showToast("Wait for this instrument to finish saving before changing its visibility.", "error");
     return;
   }
   const visible = row.classList.contains("symbol-hidden");
@@ -405,11 +406,11 @@ function renumberRows() {
 }
 function updateAddAvailability() {
   const rows = [...elements.watchlist.children];
-  elements.addSymbolButton.disabled = false;
+  elements.addSymbolButton.disabled = state.watchlistSaving;
   const alphabetic = [...rows].sort(compareRowsAlphabetically);
   const byType = [...rows].sort(compareRowsByType);
-  elements.sortSymbolsButton.disabled = rows.length < 2 || rowsMatchOrder(rows, alphabetic);
-  elements.sortByTypeButton.disabled = rows.length < 2 || rowsMatchOrder(rows, byType);
+  elements.sortSymbolsButton.disabled = state.watchlistSaving || rows.length < 2 || rowsMatchOrder(rows, alphabetic);
+  elements.sortByTypeButton.disabled = state.watchlistSaving || rows.length < 2 || rowsMatchOrder(rows, byType);
   updateRefreshWarnings();
 }
 function renderWatchlist() {
@@ -640,8 +641,6 @@ function closeInstrumentPicker() {
 function confirmPickerSelection() {
   const selected = [...state.picker.selected.values()];
   if (!selected.length || elements.instrumentConfirmButton.disabled) return;
-  elements.instrumentConfirmButton.disabled = true;
-  state.picker.selected.clear();
 
   const existingSymbols = new Set(currentSymbols());
   if (state.picker.replaceRow) existingSymbols.delete(state.picker.replaceRow.dataset.symbol);
@@ -651,7 +650,10 @@ function confirmPickerSelection() {
     return true;
   });
   if (!uniqueSelected.length) { closeInstrumentPicker(); return; }
+  if (state.picker.replaceRow && !confirmAlertRemoval(state.picker.replaceRow.dataset.symbol, "Replacing")) return;
 
+  elements.instrumentConfirmButton.disabled = true;
+  state.picker.selected.clear();
   uniqueSelected.forEach((item) => state.instrumentMetadata.set(item.symbol, item));
   if (state.picker.replaceRow) {
     const row = state.picker.replaceRow; const index = [...elements.watchlist.children].indexOf(row); const replacement = createStockRow(uniqueSelected[0].symbol, index);
@@ -660,7 +662,7 @@ function confirmPickerSelection() {
     const start = elements.watchlist.children.length;
     uniqueSelected.forEach((item, offset) => elements.watchlist.append(createStockRow(item.symbol, start + offset)));
   }
-  renumberRows(); updateAddAvailability(); setDirty(); closeInstrumentPicker();
+  renumberRows(); updateAddAvailability(); closeInstrumentPicker(); void saveWatchlist();
 }
 
 function renderSettings() {
@@ -701,6 +703,36 @@ function settingsPayload(symbols) {
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
     metricSequence: elements.metricSequence.value,
     pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on") };
+}
+
+function setWatchlistBusy(busy) {
+  state.watchlistSaving = busy;
+  elements.watchlist.setAttribute("aria-busy", String(busy));
+  elements.settingsButton.disabled = busy;
+  [...elements.watchlist.children].forEach((row) => {
+    row.querySelectorAll("button").forEach((button) => { button.disabled = busy; });
+    row.querySelector(".drag-handle").draggable = !busy;
+  });
+  updateAddAvailability();
+}
+
+async function saveWatchlist() {
+  if (state.watchlistSaving) return;
+  const symbols = currentSymbols();
+  if (!symbols.length || new Set(symbols).size !== symbols.length) {
+    renderWatchlist();
+    showToast("The watchlist could not be saved because every instrument must be unique.", "error");
+    return;
+  }
+  setWatchlistBusy(true);
+  try {
+    applySnapshot(await window.winTicker.saveSettings(settingsPayload(symbols)));
+  } catch (error) {
+    renderWatchlist();
+    showToast(`${error.message || String(error)} The last saved watchlist was restored.`, "error");
+  } finally {
+    setWatchlistBusy(false);
+  }
 }
 
 async function saveAlpacaCredentials() {
@@ -754,7 +786,7 @@ async function clearFinnhubApiKey() {
 
 async function saveModalSettings() {
   if (state.settingsSaving) return; setSettingsBusy(true);
-  try { applySnapshot(await window.winTicker.saveSettings(settingsPayload([...state.settings.symbols])), true); }
+  try { applySnapshot(await window.winTicker.saveSettings(settingsPayload(currentSymbols())), true); }
   catch (error) { renderSettings(); showToast(error.message || String(error), "error"); }
   finally { setSettingsBusy(false); }
 }
@@ -877,7 +909,7 @@ function applySnapshot(snapshot, preserveForm = false) {
   state.quoteFailures = new Map(snapshot.quotes.filter((quote) => quote.error).map((quote) => [quote.symbol, quote]));
   state.alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts : [];
   state.lastUpdated = snapshot.lastUpdated; state.nextRefreshAt = snapshot.nextRefreshAt; state.refreshing = snapshot.refreshing;
-  if (!preserveForm || !state.dirty) { renderWatchlist(); renderSettings(); }
+  if (!preserveForm || !state.watchlistSaving) { renderWatchlist(); renderSettings(); }
   else [...elements.watchlist.children].forEach((row) => {
     const hidden = (state.settings.hiddenSymbols || []).includes(row.dataset.symbol);
     const quote = hidden ? null : state.quotes.get(row.dataset.symbol); const failure = hidden ? null : state.quoteFailures.get(row.dataset.symbol); const preview = row.querySelector(".quote-preview");
@@ -977,18 +1009,6 @@ elements.refreshButton.addEventListener("click", async () => {
   catch (error) { state.refreshing = false; renderStatus(1); showToast(error.message || String(error), "error"); }
 });
 
-elements.saveButton.addEventListener("click", async () => {
-  const symbols = currentSymbols();
-  if (!symbols.length) return showToast("Add at least one valid instrument.", "error");
-  if (new Set(symbols).size !== symbols.length) return showToast("Each instrument must be unique.", "error");
-  const removedSymbols = state.settings.symbols.filter((symbol) => !symbols.includes(symbol));
-  const removedAlertCount = state.alerts.filter((alert) => removedSymbols.includes(alert.symbol)).length;
-  if (removedAlertCount && !confirm(`Saving will also delete ${removedAlertCount} alert${removedAlertCount === 1 ? "" : "s"} for removed instruments. Continue?`)) return;
-  elements.saveButton.disabled = true; elements.saveButton.textContent = "Saving…";
-  try { const snapshot = await window.winTicker.saveSettings(settingsPayload(symbols)); state.dirty = false; applySnapshot(snapshot); setDirty(false); showToast("Settings saved. The tray rotation is active."); }
-  catch (error) { elements.saveButton.disabled = false; elements.saveButton.textContent = "Save changes"; showToast(error.message || String(error), "error"); }
-});
-
 elements.closeButton.addEventListener("click", () => window.winTicker.hideWindow());
 elements.appVersion.addEventListener("click", checkForUpdates);
 elements.updateDownload.addEventListener("click", () => {
@@ -1003,7 +1023,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
 window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; state.nextRefreshAt = status.nextRefreshAt; renderStatus(status.errors || 0); });
 window.winTicker.onAlertsUpdated(applyAlertSnapshot);
-window.winTicker.bootstrap().then((snapshot) => { applySnapshot(snapshot); setDirty(false); }).catch((error) => showToast(error.message || String(error), "error"));
+window.winTicker.bootstrap().then(applySnapshot).catch((error) => showToast(error.message || String(error), "error"));
 window.winTicker.getAppVersion().then((version) => {
   state.appVersion = version;
   elements.appVersion.textContent = `v${version}`;

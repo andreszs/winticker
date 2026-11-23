@@ -24,7 +24,7 @@ test("offers type-first sorting in stocks, ETFs, indices, currencies and crypto 
 });
 
 test("keeps add and multi-select available without a ten-symbol ceiling", () => {
-  assert.match(renderer, /elements\.addSymbolButton\.disabled = false/);
+  assert.match(renderer, /elements\.addSymbolButton\.disabled = state\.watchlistSaving/);
   assert.match(renderer, /function pickerCapacity\(\) \{ return state\.picker\.replaceRow \? 1 : Infinity; \}/);
   assert.doesNotMatch(renderer, /up to 10 instruments|currentSymbols\(\)\.length >= 10/);
 });
@@ -46,9 +46,13 @@ test("turns the numbered tile into a hover drag handle", () => {
   assert.match(css, /\.stock-row\.dragging/);
 });
 
-test("supports accessible keyboard reordering and marks the watchlist dirty", () => {
+test("auto-saves additions, removals, sorting and accessible keyboard reordering", () => {
   assert.match(renderer, /event\.altKey/);
   assert.match(renderer, /"ArrowUp", "ArrowDown"/);
   assert.match(renderer, /moveRowWithKeyboard/);
-  assert.match(renderer, /if \(changed\) setDirty\(\)/);
+  assert.match(renderer, /if \(changed\) void saveWatchlist\(\)/);
+  assert.match(renderer, /row\.remove\(\);[^\n]+void saveWatchlist\(\)/);
+  assert.match(renderer, /closeInstrumentPicker\(\); void saveWatchlist\(\)/);
+  assert.match(renderer, /saveSettings\(settingsPayload\(symbols\)\)/);
+  assert.doesNotMatch(renderer, /setDirty|state\.dirty|elements\.saveButton/);
 });
