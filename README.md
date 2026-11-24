@@ -1,6 +1,6 @@
 # WinTicker
 
-WinTicker is a Windows 10 DeskBand that presents live market quotes. It starts with five symbols—AAPL, MSFT, NVDA, AMZN and GOOGL—and can route traditional instruments and cryptocurrencies through different providers. Yahoo Finance, Alpaca and Finnhub are available for traditional instruments; Binance, Alpaca and Yahoo Finance are available for crypto. Electron provides the settings window, quote producer and reloadable visual renderer. A minimal native x64 DeskBand only hosts the generated frame inside the taskbar.
+WinTicker is a Windows 10 DeskBand that presents live market quotes. It starts with a mixed watchlist—the S&P 500 (`^GSPC`) and Nasdaq Composite (`^IXIC`) indices, AAPL, NVDA and MSFT, Bitcoin and Ether (`BTC-USD`, `ETH-USD`) and EUR/USD (`EURUSD=X`)—so the ticker keeps moving when US exchanges are closed, and can route traditional instruments and cryptocurrencies through different providers. Yahoo Finance, Alpaca and Finnhub are available for traditional instruments; Binance, Alpaca and Yahoo Finance are available for crypto. Electron provides the settings window, quote producer and reloadable visual renderer. A minimal native x64 DeskBand only hosts the generated frame inside the taskbar.
 
 ## Run locally
 

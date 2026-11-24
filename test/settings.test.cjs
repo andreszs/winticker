@@ -164,3 +164,18 @@ test("migrates the former metric sequence preset to individual values", () => {
   assert.deepEqual(normalizeSettings({ metrics: ["percent", "price", "change", "volume"] }).metrics, ["percent", "price", "change"]);
   assert.equal(Object.hasOwn(normalizeSettings({ metricSequence: "price" }), "metricSequence"), false);
 });
+
+test("starts with a mixed default watchlist routed to Yahoo and Binance", () => {
+  const { inferInstrumentMetadata } = require("../lib/instrument-search.cjs");
+  const { providerForSymbol } = require("../lib/provider-routing.cjs");
+  const settings = normalizeSettings({});
+  assert.deepEqual(settings.symbols, ["^GSPC", "^IXIC", "AAPL", "NVDA", "MSFT", "BTC-USD", "ETH-USD", "EURUSD=X"]);
+  const types = Object.fromEntries(settings.symbols.map((symbol) => [symbol, inferInstrumentMetadata(symbol).type]));
+  assert.deepEqual(types, {
+    "^GSPC": "index", "^IXIC": "index", AAPL: "equity", NVDA: "equity", MSFT: "equity",
+    "BTC-USD": "cryptocurrency", "ETH-USD": "cryptocurrency", "EURUSD=X": "currency",
+  });
+  const providers = Object.fromEntries(settings.symbols.map((symbol) => [symbol, providerForSymbol(symbol, settings)]));
+  for (const symbol of ["BTC-USD", "ETH-USD"]) assert.equal(providers[symbol], "binance");
+  for (const symbol of ["^GSPC", "^IXIC", "AAPL", "NVDA", "MSFT", "EURUSD=X"]) assert.equal(providers[symbol], "yahoo");
+});
