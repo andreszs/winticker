@@ -165,13 +165,13 @@
               <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
               <span>Ticker &amp; placement</span>
             </button>
-            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageMotion" data-settings-page="motion" tabindex="-1">
-              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 4 14h7l-1 7 9-11h-7l1-7Z"/></svg>
-              <span>Motion</span>
-            </button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageContent" data-settings-page="content" tabindex="-1">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+              <span>Content</span>
+            </button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageAppearance" data-settings-page="appearance" tabindex="-1">
               <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 5 5 0 0 1-5 5h-1.2a1.8 1.8 0 0 1-1.3-3l.3-.3A1.6 1.6 0 0 0 12.7 11H12a3 3 0 0 1 0-6Z"/><circle cx="7.5" cy="10" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="16" cy="9" r="1"/></svg>
-              <span>Content &amp; appearance</span>
+              <span>Appearance</span>
             </button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPageBehavior" data-settings-page="behavior" tabindex="-1">
               <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
@@ -269,8 +269,37 @@
               </div>
             </section>
 
-            <section class="settings-page" id="settingsPageMotion" role="tabpanel" data-settings-panel="motion" hidden>
-              <div class="settings-page-header"><span class="eyebrow">ANIMATION</span><h3>Motion</h3><p>Fine-tune transitions and timing while preserving complete dot-matrix cells.</p></div>
+            <section class="settings-page" id="settingsPageContent" role="tabpanel" data-settings-panel="content" hidden>
+              <div class="settings-page-header"><span class="eyebrow">TICKER</span><h3>Content</h3><p>Choose the information each quote shows on the ticker.</p></div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Metric sequence</strong><span>Choose percentage, price, both, or a concise set of market essentials.</span></div>
+                <select id="metricSequence" aria-label="Metric sequence">
+                  <option value="percent">Percentage</option>
+                  <option value="price">Price</option>
+                  <option value="percent-price">Percentage + price</option>
+                  <option value="market-details">Market essentials</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Show WinTicker prefix</strong><span>Prepend “WT” (WinTicker) before each stock symbol.</span></div>
+                <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show WinTicker prefix" aria-checked="false"><span></span></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Show extended hours</strong><span>Use premarket and after-hours prices when available.</span></div>
+                <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-label="Show extended hours" aria-checked="true"><span></span></button>
+              </div>
+            </section>
+
+            <section class="settings-page" id="settingsPageAppearance" role="tabpanel" data-settings-panel="appearance" hidden>
+              <div class="settings-page-header"><span class="eyebrow">PRESENTATION</span><h3>Appearance</h3><p>Choose the application theme and fine-tune ticker transitions and timing. Motion always advances by complete dot-matrix cells.</p></div>
+              <div class="setting-row">
+                <div class="setting-copy"><strong>Theme</strong><span>Match Windows or choose a fixed theme for the application window.</span></div>
+                <select id="theme" aria-label="Theme">
+                  <option value="system">System</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </div>
               <div class="setting-row">
                 <div class="setting-copy"><strong>Transition</strong><span>Every effect advances only by complete matrix cells.</span></div>
                 <select id="transition" aria-label="Transition">
@@ -302,35 +331,6 @@
                 <select id="scrollDirection" aria-label="Scroll direction">
                   <option value="left">Left</option>
                   <option value="right">Right</option>
-                </select>
-              </div>
-            </section>
-
-            <section class="settings-page" id="settingsPageContent" role="tabpanel" data-settings-panel="content" hidden>
-              <div class="settings-page-header"><span class="eyebrow">PRESENTATION</span><h3>Content &amp; appearance</h3><p>Control the information shown by the ticker and how the application looks.</p></div>
-              <div class="setting-row">
-                <div class="setting-copy"><strong>Metric sequence</strong><span>Choose percentage, price, both, or a concise set of market essentials.</span></div>
-                <select id="metricSequence" aria-label="Metric sequence">
-                  <option value="percent">Percentage</option>
-                  <option value="price">Price</option>
-                  <option value="percent-price">Percentage + price</option>
-                  <option value="market-details">Market essentials</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy"><strong>Show WinTicker prefix</strong><span>Prepend “WT” (WinTicker) before each stock symbol.</span></div>
-                <button class="toggle" id="showTitle" type="button" role="switch" aria-label="Show WinTicker prefix" aria-checked="false"><span></span></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy"><strong>Show extended hours</strong><span>Use premarket and after-hours prices when available.</span></div>
-                <button class="toggle" id="showExtendedHours" type="button" role="switch" aria-label="Show extended hours" aria-checked="true"><span></span></button>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy"><strong>Appearance</strong><span>Match Windows or choose a fixed theme.</span></div>
-                <select id="theme" aria-label="Appearance">
-                  <option value="system">System</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
                 </select>
               </div>
             </section>

@@ -46,7 +46,7 @@ test("matches the reference modal geometry and backdrop treatment", () => {
 });
 
 test("organizes growing settings into a fixed vertical section navigator", () => {
-  for (const page of ["data", "ticker", "motion", "content", "behavior"]) {
+  for (const page of ["data", "ticker", "content", "appearance", "behavior"]) {
     assert.match(html, new RegExp(`data-settings-page="${page}"`));
     assert.match(html, new RegExp(`data-settings-panel="${page}"`));
   }
