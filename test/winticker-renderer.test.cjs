@@ -135,9 +135,9 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
   const patterns = {
     REGULAR: [".........", ".c.....c.", "c..ccc..c", "c..ccc..c", "c..ccc..c", ".c.....c.", "........."],
     PRE: ["y...y...y", ".y.....y.", "...yyy...", "..yyyyy..", ".ooooooo.", "rrrrrrrrr", "........."],
-    PREPRE: [".o..o..o.", ".........", "...yyy...", ".o.yyy.o.", "...yyy...", ".........", ".o..o..o."],
+    PREPRE: ["y...y...y", ".y.....y.", "...yyy...", "..yyyyy..", ".ooooooo.", "rrrrrrrrr", "........."],
     POST: [".........", ".........", "...ooo...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", "ppppppppp"],
-    POSTPOST: ["...bbb...", "..bb.....", ".bb...y..", ".bb..yyy.", ".bb...y..", "..bb.....", "...bbb..."],
+    POSTPOST: [".........", ".........", "...ooo...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", "ppppppppp"],
     CLOSED: ["...bbb...", "..b...b..", "..b...b..", ".bbbbbbb.", ".bbb.bbb.", ".bbb.bbb.", ".bbbbbbb."],
   };
   const icons = Object.entries(patterns).map(([state, pattern]) => {
