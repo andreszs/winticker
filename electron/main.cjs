@@ -234,7 +234,7 @@ function writeCredentialStore(payload) {
     return;
   }
   fs.mkdirSync(path.dirname(credentialsPath()), { recursive: true });
-  writeFrameFile(credentialsPath(), Buffer.from(`${JSON.stringify({ ...payload, version: 1 }, null, 2)}\n`, "utf8"));
+  writeFileAtomic(credentialsPath(), Buffer.from(`${JSON.stringify({ ...payload, version: 1 }, null, 2)}\n`, "utf8"));
 }
 
 async function restoreProviderCredentials() {
@@ -380,7 +380,7 @@ function syncAppBarMode() {
 
 function persistSettings() {
   fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
-  fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+  writeFileAtomic(settingsPath(), Buffer.from(`${JSON.stringify(settings, null, 2)}\n`, "utf8"));
 }
 
 function ensureInstrumentMetadata() {
@@ -433,7 +433,7 @@ function loadAlerts() {
 
 function persistAlerts() {
   fs.mkdirSync(path.dirname(alertsPath()), { recursive: true });
-  writeFrameFile(alertsPath(), Buffer.from(`${JSON.stringify({ version: 1, alerts }, null, 2)}\n`, "utf8"));
+  writeFileAtomic(alertsPath(), Buffer.from(`${JSON.stringify({ version: 1, alerts }, null, 2)}\n`, "utf8"));
 }
 
 function trayImage(symbol, direction = "neutral") {
@@ -509,14 +509,34 @@ function visibleSymbols(source = settings) {
   return source.symbols.filter((symbol) => !hidden.has(symbol));
 }
 
-function writeFrameFile(filePath, buffer) {
+const RENAME_RETRY_DELAYS_MS = Object.freeze([2, 5, 10, 20]);
+const renamePauseCell = new Int32Array(new SharedArrayBuffer(4));
+
+function isTransientFileLock(error) {
+  return ["EBUSY", "EPERM", "EACCES"].includes(error?.code);
+}
+
+// Writes a sibling temporary file and renames it over the target, so readers
+// (the native host polls its files every 50 ms) only ever see a complete file
+// and a crash mid-write cannot truncate settings. A reader may briefly hold
+// the target open, so the rename is retried a few times before falling back
+// to an in-place copy.
+function writeFileAtomic(filePath, data) {
   const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, buffer);
+  fs.writeFileSync(temporaryPath, data);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.renameSync(temporaryPath, filePath);
+      return;
+    } catch (error) {
+      if (!isTransientFileLock(error) || attempt >= RENAME_RETRY_DELAYS_MS.length) break;
+      Atomics.wait(renamePauseCell, 0, 0, RENAME_RETRY_DELAYS_MS[attempt]);
+    }
+  }
   try {
-    fs.renameSync(temporaryPath, filePath);
-  } catch {
     fs.copyFileSync(temporaryPath, filePath);
-    fs.unlinkSync(temporaryPath);
+  } finally {
+    try { fs.unlinkSync(temporaryPath); } catch { /* Already gone. */ }
   }
 }
 
@@ -756,9 +776,9 @@ function writeGridIfChanged(target, job) {
   const id = `${target.directory}|${job.theme}`;
   if (writtenGridKeys.get(id) === key) return;
   const background = buildGridBackgroundPng(job);
-  writeFrameFile(path.join(target.directory, target.gridImageName(job.theme)), background.png);
+  writeFileAtomic(path.join(target.directory, target.gridImageName(job.theme)), background.png);
   // Written last: the manifest is the commit marker for the matching grid image.
-  writeFrameFile(path.join(target.directory, target.gridManifestName(job.theme)), Buffer.from(background.manifest, "utf8"));
+  writeFileAtomic(path.join(target.directory, target.gridManifestName(job.theme)), Buffer.from(background.manifest, "utf8"));
   writtenGridKeys.set(id, key);
 }
 
@@ -775,8 +795,8 @@ async function renderFrame(job) {
       // A freshly created directory has lost any grid written earlier.
       if (fs.mkdirSync(target.directory, { recursive: true })) writtenGridKeys.clear();
       writeGridIfChanged(target, job);
-      writeFrameFile(path.join(target.directory, target.tapeName(job.theme)), strip.png);
-      writeFrameFile(path.join(target.directory, target.frameName(job.theme)), fallbackImage);
+      writeFileAtomic(path.join(target.directory, target.tapeName(job.theme)), strip.png);
+      writeFileAtomic(path.join(target.directory, target.frameName(job.theme)), fallbackImage);
     }
     tapeRenderSignature = signature;
     return;
@@ -786,7 +806,7 @@ async function renderFrame(job) {
   for (const target of job.targets) {
     if (fs.mkdirSync(target.directory, { recursive: true })) writtenGridKeys.clear();
     writeGridIfChanged(target, job);
-    writeFrameFile(path.join(target.directory, target.frameName(job.theme)), image);
+    writeFileAtomic(path.join(target.directory, target.frameName(job.theme)), image);
   }
 }
 
@@ -840,7 +860,7 @@ function writeDeskBandState(symbol, quote, error = null, alertId = null) {
   try {
     for (const target of frameTargets()) {
       fs.mkdirSync(target.directory, { recursive: true });
-      fs.writeFileSync(path.join(target.directory, target.stateName), fields.join("\t"), "utf8");
+      writeFileAtomic(path.join(target.directory, target.stateName), Buffer.from(fields.join("\t"), "utf8"));
     }
   } catch (error) {
     console.error("Could not update the DeskBand state:", error);
@@ -857,7 +877,7 @@ function writeNativeMenuState() {
   try {
     for (const target of frameTargets()) {
       fs.mkdirSync(target.directory, { recursive: true });
-      writeFrameFile(path.join(target.directory, target.menuStateName), Buffer.from(`${lines.join("\n")}\n`, "utf8"));
+      writeFileAtomic(path.join(target.directory, target.menuStateName), Buffer.from(`${lines.join("\n")}\n`, "utf8"));
     }
   } catch (error) {
     console.error("Could not update the native ticker menu state:", error);

@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("WinTicker DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("3.2.4.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.5.0")]
 
 namespace WinTicker.Native
 {
@@ -419,7 +419,7 @@ namespace WinTicker.Native
 
                 if (File.Exists(statePath))
                 {
-                    string next = File.ReadAllText(statePath);
+                    string next = ReadSharedText(statePath);
                     if (next != request.RawState)
                     {
                         result.RawState = next;
@@ -458,6 +458,16 @@ namespace WinTicker.Native
                 result.DisposeImages();
                 return null;
             }
+        }
+
+        // Electron replaces these files by renaming a temporary file over them.
+        // Opening with delete sharing lets that rename succeed while the band is
+        // reading, instead of failing with EBUSY on the writer's side.
+        private static string ReadSharedText(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (StreamReader reader = new StreamReader(stream, System.Text.Encoding.UTF8, true))
+                return reader.ReadToEnd();
         }
 
         private static Bitmap LoadChangedBitmap(string path, string previousPath, DateTime previousWriteTime,
@@ -913,7 +923,7 @@ namespace WinTicker.Native
                 try
                 {
                     if (!File.Exists(path)) return null;
-                    string[] parts = File.ReadAllText(path).Trim().Split('\t');
+                    string[] parts = ReadSharedText(path).Trim().Split('\t');
                     if (parts.Length != 13 || parts[0] != "1") return null;
                     int[] values = new int[12];
                     for (int index = 0; index < values.Length; index += 1)
@@ -953,7 +963,7 @@ namespace WinTicker.Native
                 try
                 {
                     if (!File.Exists(path)) return result;
-                    string[] lines = File.ReadAllLines(path);
+                    string[] lines = ReadSharedText(path).Replace("\r\n", "\n").Split('\n');
                     if (lines.Length == 0) return result;
                     string[] header = lines[0].Split('\t');
                     if (header.Length < 4 || header[0] != "1") return result;
