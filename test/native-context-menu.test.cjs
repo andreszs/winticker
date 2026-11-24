@@ -47,3 +47,11 @@ test("publishes current modes and symbol visibility for dynamic native menus", (
   assert.match(main, /settings\.symbols\.map\(\(symbol\)/);
   assert.match(native, /MenuState\.Load\(menuStatePath, quote\)/);
 });
+
+test("never disposes the ticker menu from its own Closed event", () => {
+  const band = fs.readFileSync(path.join(root, "native", "WinTickerDeskBand.cs"), "utf8");
+  // Disposing inside Closed raced WinForms' modal menu filter and crashed explorer.exe.
+  assert.doesNotMatch(band, /\.Closed \+= delegate \{ menu\.Dispose\(\); \}/);
+  assert.match(band, /private void ReleaseTickerMenu\(\)/);
+  assert.match(band, /ReleaseTickerMenu\(\);\s*ContextMenuStrip menu = new ContextMenuStrip\(\);/);
+});

@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("WinTicker DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("3.2.2.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.3.0")]
 
 namespace WinTicker.Native
 {
@@ -185,6 +185,7 @@ namespace WinTicker.Native
         private long nextTapeStep;
         private int refreshWorkerRunning;
         private RefreshResult completedRefresh;
+        private ContextMenuStrip tickerMenu;
         private long nextThemeCheckTicks;
         private volatile bool shuttingDown;
 
@@ -315,6 +316,7 @@ namespace WinTicker.Native
                 refreshTimer.Dispose();
                 animationTimer.Dispose();
                 toolTip.Dispose();
+                ReleaseTickerMenu();
                 if (renderedFrame != null) renderedFrame.Dispose();
                 if (tapeStrip != null) tapeStrip.Dispose();
                 if (matrixBackground != null) matrixBackground.Dispose();
@@ -649,7 +651,9 @@ namespace WinTicker.Native
         private void ShowTickerMenu(Point location)
         {
             MenuState state = MenuState.Load(menuStatePath, quote);
+            ReleaseTickerMenu();
             ContextMenuStrip menu = new ContextMenuStrip();
+            tickerMenu = menu;
 
             ToolStripMenuItem settingsItem = new ToolStripMenuItem("Open settings");
             settingsItem.Click += delegate { LaunchSettings(); };
@@ -685,8 +689,18 @@ namespace WinTicker.Native
             ToolStripMenuItem quit = new ToolStripMenuItem("Quit WinTicker");
             quit.Click += delegate { LaunchSettings("--quit"); };
             menu.Items.Add(quit);
-            menu.Closed += delegate { menu.Dispose(); };
+            // Never dispose the menu from its own Closed event: WinForms' modal menu
+            // filter still touches the drop-down afterwards, and the resulting
+            // ObjectDisposedException terminates explorer.exe. The previous menu is
+            // released when the next one opens or the band is disposed.
             menu.Show(this, location);
+        }
+
+        private void ReleaseTickerMenu()
+        {
+            ContextMenuStrip previous = tickerMenu;
+            tickerMenu = null;
+            if (previous != null && !previous.IsDisposed && !previous.Visible) previous.Dispose();
         }
 
         public int SetSite(object pUnkSite)
