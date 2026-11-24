@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("WinTicker DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("3.2.3.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.4.0")]
 
 namespace WinTicker.Native
 {
@@ -289,7 +289,29 @@ namespace WinTicker.Native
                     : String.Empty;
                 LaunchSettings(arguments);
             }
-            else if (e.Button == MouseButtons.Right) ShowTickerMenu(e.Location);
+        }
+
+        private const int WM_CONTEXTMENU = 0x007B;
+
+        // Right-clicks reach Explorer's taskbar as WM_CONTEXTMENU when the band
+        // leaves it to DefWindowProc, which opened the native taskbar menu over
+        // (and closed) WinTicker's own. Handle it here and stop it bubbling up.
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_CONTEXTMENU)
+            {
+                long position = m.LParam.ToInt64();
+                int x = unchecked((short)(position & 0xFFFF));
+                int y = unchecked((short)((position >> 16) & 0xFFFF));
+                Point location = x == -1 && y == -1
+                    ? new Point(ClientSize.Width / 2, ClientSize.Height / 2)
+                    : PointToClient(new Point(x, y));
+                try { ShowTickerMenu(location); }
+                catch (Exception error) { LogLimited("menu", "Context menu failed: " + error); }
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         protected override void OnMouseEnter(EventArgs e)

@@ -9,7 +9,9 @@ const main = fs.readFileSync(path.join(root, "electron", "main.cjs"), "utf8");
 const renderer = fs.readFileSync(path.join(root, "src", "renderer.js"), "utf8");
 
 test("builds one native context menu shared by DeskBand and AppBar", () => {
-  assert.match(native, /else if \(e\.Button == MouseButtons\.Right\) ShowTickerMenu/);
+  // The menu opens from WM_CONTEXTMENU, which must not bubble up to Explorer's taskbar menu.
+  assert.match(native, /if \(m\.Msg == WM_CONTEXTMENU\)[\s\S]+?ShowTickerMenu\(location\);[\s\S]+?return;/);
+  assert.doesNotMatch(native, /MouseButtons\.Right\) ShowTickerMenu/);
   for (const label of ["Open settings", "Display mode", "Rotate cards", "Continuous tape", "Symbols", "Pause updates", "Quit WinTicker"]) {
     assert.match(native, new RegExp(label));
   }
