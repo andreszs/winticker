@@ -739,6 +739,18 @@ function frameOptions() {
 // encoded and written once per change instead of on every animation step.
 const writtenGridKeys = new Map();
 
+// Continuous tape keeps each quote's widest slot so later quotes do not shift
+// back and forth whenever an earlier value changes width. Slots start over only
+// when the tape layout itself changes.
+let tapeSlots = { layoutKey: null, widths: {} };
+
+function reservedTapeSlots(job) {
+  const layoutKey = [job.width, job.height, job.dpiScale, job.theme, job.showTitle ? 1 : 0,
+    settings.metrics.join("+"), job.items.map((item) => item.symbol).join(",")].join("|");
+  if (tapeSlots.layoutKey !== layoutKey) tapeSlots = { layoutKey, widths: {} };
+  return tapeSlots.widths;
+}
+
 function writeGridIfChanged(target, job) {
   const key = `${job.width}x${job.height}@${job.dpiScale}`;
   const id = `${target.directory}|${job.theme}`;
@@ -755,8 +767,10 @@ async function renderFrame(job) {
     const { targets, tapeOffsetCells: _ignoredOffset, alertPhase: _ignoredAlertPhase, ...visualState } = job;
     const signature = JSON.stringify(visualState);
     if (signature === tapeRenderSignature) return;
-    const strip = buildTapeStripPng(job);
-    const fallbackImage = renderAnimatedDeskBandPng({ ...job, tapeOffsetCells: 0 });
+    const slotWidths = reservedTapeSlots(job);
+    const strip = buildTapeStripPng({ ...job, slotWidths });
+    Object.assign(slotWidths, strip.slotWidths);
+    const fallbackImage = renderAnimatedDeskBandPng({ ...job, slotWidths, tapeOffsetCells: 0 });
     for (const target of targets) {
       // A freshly created directory has lost any grid written earlier.
       if (fs.mkdirSync(target.directory, { recursive: true })) writtenGridKeys.clear();
