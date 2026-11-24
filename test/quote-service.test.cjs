@@ -64,6 +64,25 @@ test("uses the latest extended-hours price only when enabled", () => {
   assert.equal(Object.hasOwn(regular, "series"), false);
 });
 
+test("reads sessions from currentTradingPeriod when tradingPeriods is a bare array", () => {
+  // Shape Yahoo returns for non-US listings such as BHP.AX.
+  const meta = {
+    regularMarketPrice: 52,
+    chartPreviousClose: 53,
+    tradingPeriods: [[{ start: 200, end: 400 }]],
+    currentTradingPeriod: {
+      pre: { start: 100, end: 200 },
+      regular: { start: 200, end: 400 },
+      post: { start: 400, end: 400 },
+    },
+  };
+  const at = (seconds) => parseYahooQuote("BHP.AX", { chart: { result: [{ meta }] } }, new Date(seconds * 1000));
+  assert.equal(at(150).marketState, "PRE");
+  assert.equal(at(300).marketState, "REGULAR");
+  assert.equal(at(300).regularStart, 200);
+  assert.equal(at(450).marketState, "CLOSED");
+});
+
 test("preserves HTTP status and Retry-After metadata for scheduling", async () => {
   const [result] = await fetchQuotes(["AAPL"], {
     fetchImpl: async () => ({
