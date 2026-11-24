@@ -37,16 +37,23 @@ test("commits a picker selection only once and rejects symbols already in the wa
   assert.match(renderer, /uniqueSelected\.forEach\(\(item, offset\) => elements\.watchlist\.append/);
 });
 
-test("shows a borderless violet drag handle only while the row is hovered or focused", () => {
+test("shows a compact gray handle on row hover and highlights only the handle itself", () => {
   assert.match(renderer, /class="drag-handle"[^>]+draggable="true"/);
   assert.doesNotMatch(renderer, /stock-index/);
   assert.match(renderer, /addEventListener\("dragstart"/);
   assert.match(renderer, /addEventListener\("dragover"/);
   assert.match(renderer, /addEventListener\("dragend"/);
   assert.match(css, /\.drag-handle \{[^}]+border: 0;[^}]+background: transparent;[^}]+opacity: 0;/s);
-  assert.match(css, /\.stock-row:hover \.drag-handle[^}]+color: var\(--accent\);[^}]+opacity: 1;/s);
-  assert.match(css, /\.drag-handle:focus-visible[^}]+opacity: 1;/s);
+  assert.match(css, /\.stock-row:hover \.drag-handle \{[^}]+color: var\(--muted\);[^}]+opacity: \.72;/s);
+  assert.match(css, /\.stock-row:hover \.drag-handle:hover[^}]+color: var\(--accent\);[^}]+opacity: 1;/s);
+  assert.doesNotMatch(css, /\.drag-handle \{[^}]+transform:/s);
   assert.match(css, /\.stock-row\.dragging/);
+});
+
+test("drags the complete card and prevents accidental text selection", () => {
+  assert.match(renderer, /dataTransfer\.setDragImage\(row,/);
+  assert.match(renderer, /requestAnimationFrame\(\(\) => \{ if \(draggedRow === row\) row\.classList\.add\("dragging"\); \}\)/);
+  assert.match(css, /\.stock-row \{[^}]+user-select: none;[^}]+-webkit-user-select: none;/s);
 });
 
 test("updates live quotes without rebuilding hovered watchlist rows", () => {

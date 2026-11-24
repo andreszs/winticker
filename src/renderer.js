@@ -356,8 +356,11 @@ function createStockRow(symbol, index) {
   bindQuoteErrorDetail(row.querySelector(".quote-preview span"), symbol, failure);
   const handle = row.querySelector(".drag-handle");
   handle.addEventListener("dragstart", (event) => {
-    draggedRow = row; dragStartOrder = currentSymbols().join("\0"); row.classList.add("dragging");
+    draggedRow = row; dragStartOrder = currentSymbols().join("\0");
     event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", symbol);
+    const bounds = row.getBoundingClientRect();
+    event.dataTransfer.setDragImage(row, event.clientX - bounds.left, event.clientY - bounds.top);
+    requestAnimationFrame(() => { if (draggedRow === row) row.classList.add("dragging"); });
   });
   handle.addEventListener("dragend", finishRowDrag);
   handle.addEventListener("keydown", (event) => {
