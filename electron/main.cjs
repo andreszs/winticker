@@ -3,7 +3,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomInt, randomUUID } = require("node:crypto");
 const { spawn, spawnSync } = require("node:child_process");
-const sharp = require("sharp");
 const {
   app,
   BrowserWindow,
@@ -46,7 +45,7 @@ const {
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
 const { classifyProviderFailure } = require("../lib/provider-errors.cjs");
-const { buildGridBackground, buildTapeStrip, renderAnimatedDeskBandSvg } = require("../lib/winticker-renderer.cjs");
+const { buildGridBackgroundPng, buildTapeStripPng, renderAnimatedDeskBandPng } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -521,7 +520,10 @@ function writeFrameFile(filePath, buffer) {
   }
 }
 
-function frameTargets() {
+const LEGACY_HOST_CHECK_MS = 10_000;
+let legacyHostCheck = { at: 0, active: false };
+
+function frameTargetDefinitions() {
   const localData = process.env.LOCALAPPDATA || path.dirname(app.getPath("userData"));
   return [
     {
@@ -535,6 +537,7 @@ function frameTargets() {
       gridManifestName: (theme) => `winticker-grid-${theme}.txt`,
     },
     {
+      legacy: true,
       directory: path.join(localData, "TickerPin"),
       metricsName: "deskband-metrics.txt",
       stateName: "deskband-state.txt",
@@ -545,6 +548,20 @@ function frameTargets() {
       gridManifestName: (theme) => `deskband-grid-${theme}.txt`,
     },
   ];
+}
+
+// The legacy TickerPin host only exists on old installations; mirroring every
+// frame into its directory otherwise doubles disk writes for nobody.
+function legacyHostActive(target) {
+  const now = Date.now();
+  if (now - legacyHostCheck.at > LEGACY_HOST_CHECK_MS) {
+    legacyHostCheck = { at: now, active: fs.existsSync(path.join(target.directory, target.metricsName)) };
+  }
+  return legacyHostCheck.active;
+}
+
+function frameTargets() {
+  return frameTargetDefinitions().filter((target) => !target.legacy || legacyHostActive(target));
 }
 
 function readDeskBandMetrics(target) {
@@ -718,42 +735,44 @@ function frameOptions() {
   };
 }
 
+// The grid only depends on the native surface size, DPI and theme, so it is
+// encoded and written once per change instead of on every animation step.
+const writtenGridKeys = new Map();
+
+function writeGridIfChanged(target, job) {
+  const key = `${job.width}x${job.height}@${job.dpiScale}`;
+  const id = `${target.directory}|${job.theme}`;
+  if (writtenGridKeys.get(id) === key) return;
+  const background = buildGridBackgroundPng(job);
+  writeFrameFile(path.join(target.directory, target.gridImageName(job.theme)), background.png);
+  // Written last: the manifest is the commit marker for the matching grid image.
+  writeFrameFile(path.join(target.directory, target.gridManifestName(job.theme)), Buffer.from(background.manifest, "utf8"));
+  writtenGridKeys.set(id, key);
+}
+
 async function renderFrame(job) {
   if (job.mode === "tape") {
     const { targets, tapeOffsetCells: _ignoredOffset, alertPhase: _ignoredAlertPhase, ...visualState } = job;
     const signature = JSON.stringify(visualState);
     if (signature === tapeRenderSignature) return;
-    const strip = buildTapeStrip(job);
-    const background = buildGridBackground(job);
-    const [stripImage, backgroundImage, fallbackImage] = await Promise.all([
-      sharp(Buffer.from(strip.svg)).png().toBuffer(),
-      sharp(Buffer.from(background.svg)).png().toBuffer(),
-      sharp(Buffer.from(renderAnimatedDeskBandSvg({ ...job, tapeOffsetCells: 0 }))).png().toBuffer(),
-    ]);
+    const strip = buildTapeStripPng(job);
+    const fallbackImage = renderAnimatedDeskBandPng({ ...job, tapeOffsetCells: 0 });
     for (const target of targets) {
-      fs.mkdirSync(target.directory, { recursive: true });
-      writeFrameFile(path.join(target.directory, target.tapeName(job.theme)), stripImage);
-      writeFrameFile(path.join(target.directory, target.gridImageName(job.theme)), backgroundImage);
+      // A freshly created directory has lost any grid written earlier.
+      if (fs.mkdirSync(target.directory, { recursive: true })) writtenGridKeys.clear();
+      writeGridIfChanged(target, job);
+      writeFrameFile(path.join(target.directory, target.tapeName(job.theme)), strip.png);
       writeFrameFile(path.join(target.directory, target.frameName(job.theme)), fallbackImage);
-      // Written last: the manifest is the commit marker for the matching grid
-      // image and transparent strip.
-      writeFrameFile(path.join(target.directory, target.gridManifestName(job.theme)), Buffer.from(background.manifest, "utf8"));
     }
     tapeRenderSignature = signature;
     return;
   }
   tapeRenderSignature = null;
-  const svg = renderAnimatedDeskBandSvg(job);
-  const background = buildGridBackground(job);
-  const [image, backgroundImage] = await Promise.all([
-    sharp(Buffer.from(svg)).png().toBuffer(),
-    sharp(Buffer.from(background.svg)).png().toBuffer(),
-  ]);
+  const image = renderAnimatedDeskBandPng(job);
   for (const target of job.targets) {
-    fs.mkdirSync(target.directory, { recursive: true });
+    if (fs.mkdirSync(target.directory, { recursive: true })) writtenGridKeys.clear();
+    writeGridIfChanged(target, job);
     writeFrameFile(path.join(target.directory, target.frameName(job.theme)), image);
-    writeFrameFile(path.join(target.directory, target.gridImageName(job.theme)), backgroundImage);
-    writeFrameFile(path.join(target.directory, target.gridManifestName(job.theme)), Buffer.from(background.manifest, "utf8"));
   }
 }
 

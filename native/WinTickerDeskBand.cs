@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: ComVisible(false)]
 [assembly: System.Reflection.AssemblyTitle("WinTicker DeskBand")]
-[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.2.0")]
 
 namespace WinTicker.Native
 {
@@ -184,7 +184,7 @@ namespace WinTicker.Native
         private int tapeOffsetCells;
         private long nextTapeStep;
         private int refreshWorkerRunning;
-        private int refreshWorkerPending;
+        private RefreshResult completedRefresh;
         private long nextThemeCheckTicks;
         private volatile bool shuttingDown;
 
@@ -206,7 +206,7 @@ namespace WinTicker.Native
             toolTip = new ToolTip();
             refreshTimer = new System.Windows.Forms.Timer();
             refreshTimer.Interval = 50;
-            refreshTimer.Tick += delegate { QueueRefreshState(); };
+            refreshTimer.Tick += delegate { DrainRefreshResult(); QueueRefreshState(); };
             animationTimer = new System.Windows.Forms.Timer();
             animationTimer.Interval = 16;
             animationTimer.Tick += delegate { AdvanceTape(); AdvancePauseBlink(); };
@@ -246,6 +246,9 @@ namespace WinTicker.Native
                 DrawPauseIndicator(g);
                 return;
             }
+            LogLimited("placeholder", "Placeholder painted: client=" + ClientSize.Width + "x" + ClientSize.Height
+                + " frame=" + (renderedFrame == null ? "null" : renderedFrame.Width + "x" + renderedFrame.Height)
+                + " mode=" + quote.DisplayMode + " grid=" + (gridMetrics != null) + " bg=" + (matrixBackground != null));
             Color foreground = lightTaskbar ? Color.FromArgb(28, 34, 45) : Color.White;
             using (Font font = new Font("Segoe UI", 8.25f, FontStyle.Bold, GraphicsUnit.Point))
             {
@@ -322,11 +325,7 @@ namespace WinTicker.Native
         private void QueueRefreshState()
         {
             if (shuttingDown || IsDisposed || Disposing || !IsHandleCreated) return;
-            if (Interlocked.CompareExchange(ref refreshWorkerRunning, 1, 0) != 0)
-            {
-                Interlocked.Exchange(ref refreshWorkerPending, 1);
-                return;
-            }
+            if (Interlocked.CompareExchange(ref refreshWorkerRunning, 1, 0) != 0) return;
 
             long nowTicks = DateTime.UtcNow.Ticks;
             bool checkTheme = nowTicks >= nextThemeCheckTicks;
@@ -347,39 +346,42 @@ namespace WinTicker.Native
                 MatrixBackgroundWriteTime = matrixBackgroundWriteTime
             };
 
+            LogLimited("queue", "Refresh queued: client=" + request.Width + "x" + request.Height);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 RefreshResult result = null;
                 try { result = LoadRefreshState(request); }
-                catch { }
+                catch (Exception error) { LogLimited("worker", "Refresh worker failed: " + error); }
 
                 if (result == null || shuttingDown || IsDisposed)
                 {
                     if (result != null) result.DisposeImages();
                     Interlocked.Exchange(ref refreshWorkerRunning, 0);
-                    Interlocked.Exchange(ref refreshWorkerPending, 0);
                     return;
                 }
-
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        try
-                        {
-                            if (shuttingDown || IsDisposed) result.DisposeImages();
-                            else ApplyRefreshState(result);
-                        }
-                        finally { CompleteRefreshWorker(); }
-                    });
-                }
-                catch
-                {
-                    result.DisposeImages();
-                    Interlocked.Exchange(ref refreshWorkerRunning, 0);
-                    Interlocked.Exchange(ref refreshWorkerPending, 0);
-                }
+                LogLimited("result", "Refresh result: frame=" + (result.RenderedFrame != null) + " bg=" + (result.MatrixBackground != null)
+                    + " grid=" + (result.GridMetrics != null) + " mode=" + result.Quote.DisplayMode);
+                // Hand the result to the UI thread through the refresh timer instead of
+                // BeginInvoke: the taskbar thread in Explorer does not reliably dispatch
+                // WinForms marshaling messages for a reparented band window.
+                RefreshResult replaced = Interlocked.Exchange(ref completedRefresh, result);
+                if (replaced != null) replaced.DisposeImages();
+                Interlocked.Exchange(ref refreshWorkerRunning, 0);
             });
+        }
+
+        private void DrainRefreshResult()
+        {
+            RefreshResult result = Interlocked.Exchange(ref completedRefresh, null);
+            if (result == null) return;
+            if (shuttingDown || IsDisposed) { result.DisposeImages(); return; }
+            try
+            {
+                LogLimited("apply", "Applying refresh result.");
+                ApplyRefreshState(result);
+            }
+            catch (Exception error) { LogLimited("apply-error", "ApplyRefreshState failed: " + error); }
+            finally { result.DisposeImages(); }
         }
 
         private RefreshResult LoadRefreshState(RefreshRequest request)
@@ -426,8 +428,9 @@ namespace WinTicker.Native
                 }
                 return result;
             }
-            catch
+            catch (Exception error)
             {
+                LogLimited("load", "LoadRefreshState failed: " + error);
                 result.DisposeImages();
                 return null;
             }
@@ -523,12 +526,6 @@ namespace WinTicker.Native
                 else result.RenderedFrame.Dispose();
             }
             if (repaint) Invalidate();
-        }
-
-        private void CompleteRefreshWorker()
-        {
-            Interlocked.Exchange(ref refreshWorkerRunning, 0);
-            if (Interlocked.Exchange(ref refreshWorkerPending, 0) != 0) QueueRefreshState();
         }
 
         private void AdvanceTape()
@@ -778,6 +775,20 @@ namespace WinTicker.Native
         public int UIActivateIO(bool fActivate, IntPtr pMsg) { if (fActivate) Focus(); return HResults.S_OK; }
         public int HasFocusIO() { return ContainsFocus ? HResults.S_OK : HResults.S_FALSE; }
         public int TranslateAcceleratorIO(IntPtr pMsg) { return HResults.S_FALSE; }
+
+        private static readonly System.Collections.Generic.Dictionary<string, int> logCounts = new System.Collections.Generic.Dictionary<string, int>();
+
+        private static void LogLimited(string key, string message)
+        {
+            lock (logCounts)
+            {
+                int count;
+                logCounts.TryGetValue(key, out count);
+                if (count >= 5) return;
+                logCounts[key] = count + 1;
+            }
+            Log(message);
+        }
 
         private static void Log(string message)
         {

@@ -20,9 +20,12 @@ test("native host polls animated frames without scaling their dot matrix", () =>
 
 test("native host loads and decodes frames away from the Explorer UI thread", () => {
   assert.match(source, /ThreadPool\.QueueUserWorkItem/);
-  assert.match(source, /BeginInvoke\(\(MethodInvoker\)delegate/);
+  // Results are handed back through the UI-thread refresh timer, not BeginInvoke,
+  // which Explorer's taskbar thread does not reliably dispatch for the band.
+  assert.doesNotMatch(source, /BeginInvoke\(\(MethodInvoker\)delegate/);
+  assert.match(source, /Interlocked\.Exchange\(ref completedRefresh, result\)/);
   assert.match(source, /Interlocked\.CompareExchange\(ref refreshWorkerRunning, 1, 0\)/);
-  assert.match(source, /refreshTimer\.Tick \+= delegate \{ QueueRefreshState\(\); \}/);
+  assert.match(source, /refreshTimer\.Tick \+= delegate \{ DrainRefreshResult\(\); QueueRefreshState\(\); \}/);
   assert.doesNotMatch(source, /refreshTimer\.Tick \+= delegate \{ RefreshState\(\); \}/);
 });
 
