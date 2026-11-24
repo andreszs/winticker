@@ -37,13 +37,22 @@ test("commits a picker selection only once and rejects symbols already in the wa
   assert.match(renderer, /uniqueSelected\.forEach\(\(item, offset\) => elements\.watchlist\.append/);
 });
 
-test("turns the numbered tile into a hover drag handle", () => {
+test("shows a borderless violet drag handle only while the row is hovered or focused", () => {
   assert.match(renderer, /class="drag-handle"[^>]+draggable="true"/);
+  assert.doesNotMatch(renderer, /stock-index/);
   assert.match(renderer, /addEventListener\("dragstart"/);
   assert.match(renderer, /addEventListener\("dragover"/);
   assert.match(renderer, /addEventListener\("dragend"/);
-  assert.match(css, /\.stock-row:hover \.grip-icon/);
+  assert.match(css, /\.drag-handle \{[^}]+border: 0;[^}]+background: transparent;[^}]+opacity: 0;/s);
+  assert.match(css, /\.stock-row:hover \.drag-handle[^}]+color: var\(--accent\);[^}]+opacity: 1;/s);
+  assert.match(css, /\.drag-handle:focus-visible[^}]+opacity: 1;/s);
   assert.match(css, /\.stock-row\.dragging/);
+});
+
+test("updates live quotes without rebuilding hovered watchlist rows", () => {
+  assert.match(renderer, /const preserveRows = preserveForm && \(state\.watchlistSaving \|\| currentSymbols\(\)\.join\("\\0"\) === snapshotOrder\);/);
+  assert.match(renderer, /if \(!preserveRows\) \{ renderWatchlist\(\); renderSettings\(\); \}/);
+  assert.match(renderer, /window\.winTicker\.onQuotesUpdated\(\(snapshot\) => applySnapshot\(snapshot, true\)\)/);
 });
 
 test("auto-saves additions, removals, sorting and accessible keyboard reordering", () => {

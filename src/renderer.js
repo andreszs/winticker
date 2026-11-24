@@ -255,7 +255,7 @@ function closeSettings() {
 
 function currentSymbols() { return [...elements.watchlist.children].map((row) => row.dataset.symbol).filter(Boolean); }
 function removeIcon() { return `<svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12Zm2-10h8v10H8V9Zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5Z"/></svg>`; }
-function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="3.2"/></svg>`; }
+function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="4.2"/></svg>`; }
 function bellIcon() { return `<svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>`; }
 function eyeIcon(hidden) {
   return hidden
@@ -344,7 +344,7 @@ function createStockRow(symbol, index) {
   const row = document.createElement("div");
   row.className = `stock-row${hidden ? " symbol-hidden" : ""}${activeAlert ? " alert-active" : ""}${failure ? " quote-error" : ""}`; row.dataset.symbol = symbol;
   row.innerHTML = `
-    <button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}"><span class="stock-index">${String(index + 1).padStart(2, "0")}</span>${gripIcon()}</button>
+    <button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}">${gripIcon()}</button>
     <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>${escapeHtml(instrumentMarket || "Instrument")} · CLICK TO CHANGE</span><strong>${escapeHtml(symbol)}</strong><small>${escapeHtml(instrument.name)}</small></button></div>
     <div class="quote-preview"><strong>${hidden ? "Hidden" : quote ? escapeHtml(priceText(quote)) : failure ? "Quote unavailable" : "Waiting for quote"}</strong><span class="${failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${hidden ? "Not queried or shown in the ticker" : escapeHtml(failure?.errorDetail || failure?.error || instrumentName(symbol))}">${hidden ? "Not queried · not shown" : failure ? escapeHtml(failureDetail(failure)) : quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
     <button class="visibility-button${hidden ? " hidden" : ""}" type="button" title="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-pressed="${String(!hidden)}">${eyeIcon(hidden)}</button>
@@ -400,7 +400,6 @@ async function toggleSymbolVisibility(row, button) {
 
 function renumberRows() {
   [...elements.watchlist.children].forEach((row, index) => {
-    row.querySelector(".stock-index").textContent = String(index + 1).padStart(2, "0");
     row.querySelector(".drag-handle").setAttribute("aria-label", `Move ${row.dataset.symbol}, position ${index + 1}`);
   });
 }
@@ -909,17 +908,23 @@ function applySnapshot(snapshot, preserveForm = false) {
   state.quoteFailures = new Map(snapshot.quotes.filter((quote) => quote.error).map((quote) => [quote.symbol, quote]));
   state.alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts : [];
   state.lastUpdated = snapshot.lastUpdated; state.nextRefreshAt = snapshot.nextRefreshAt; state.refreshing = snapshot.refreshing;
-  if (!preserveForm || !state.watchlistSaving) { renderWatchlist(); renderSettings(); }
+  const snapshotOrder = state.settings.symbols.join("\0");
+  const preserveRows = preserveForm && (state.watchlistSaving || currentSymbols().join("\0") === snapshotOrder);
+  if (!preserveRows) { renderWatchlist(); renderSettings(); }
   else [...elements.watchlist.children].forEach((row) => {
-    const hidden = (state.settings.hiddenSymbols || []).includes(row.dataset.symbol);
-    const quote = hidden ? null : state.quotes.get(row.dataset.symbol); const failure = hidden ? null : state.quoteFailures.get(row.dataset.symbol); const preview = row.querySelector(".quote-preview");
+    const symbol = row.dataset.symbol;
+    const hidden = (state.settings.hiddenSymbols || []).includes(symbol);
+    const quote = hidden ? null : state.quotes.get(symbol); const failure = hidden ? null : state.quoteFailures.get(symbol); const preview = row.querySelector(".quote-preview");
+    const instrument = instrumentDetails(symbol); const symbolButton = row.querySelector(".symbol-button");
+    symbolButton.querySelector("span").textContent = `${[instrument.typeLabel, instrument.exchange, instrument.currency].filter(Boolean).join(" · ") || "Instrument"} · CLICK TO CHANGE`;
+    symbolButton.querySelector("small").textContent = instrument.name;
     row.classList.toggle("symbol-hidden", hidden);
     row.classList.toggle("quote-error", Boolean(failure));
     preview.querySelector("strong").textContent = hidden ? "Hidden" : quote ? priceText(quote) : failure ? "Quote unavailable" : "Waiting for quote";
-    const detail = preview.querySelector("span"); detail.textContent = hidden ? "Not queried · not shown" : failure ? failureDetail(failure) : quote ? percentText(quote) : instrumentName(row.dataset.symbol);
+    const detail = preview.querySelector("span"); detail.textContent = hidden ? "Not queried · not shown" : failure ? failureDetail(failure) : quote ? percentText(quote) : instrument.name;
     detail.className = failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
-    detail.title = hidden ? "Not queried or shown in the ticker" : failure?.errorDetail || failure?.error || instrumentName(row.dataset.symbol);
-    bindQuoteErrorDetail(detail, row.dataset.symbol, failure);
+    detail.title = hidden ? "Not queried or shown in the ticker" : failure?.errorDetail || failure?.error || instrument.name;
+    bindQuoteErrorDetail(detail, symbol, failure);
   });
   refreshAlertDecorations();
   if (!elements.alertModal.hidden && state.alertEditor.symbol) {
