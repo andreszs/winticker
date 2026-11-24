@@ -14,7 +14,7 @@ test("opens settings from an ADB Device Suite-style gear button", () => {
   assert.match(html, /class="modal-backdrop" id="settingsModal"[^>]+hidden/);
   assert.match(html, /class="modal settings-modal"[^>]+role="dialog"/);
   assert.match(html, /<span class="eyebrow">APPLICATION<\/span><h2 id="settingsTitle">Settings<\/h2>/);
-  for (const id of ["useAppBar", "displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "metricSequence", "pauseOnHover", "pulseOnUpdate"]) {
+  for (const id of ["useAppBar", "displayMode", "transition", "motionSpeed", "holdSeconds", "scrollDirection", "metricOptions", "pauseOnHover", "pulseOnUpdate"]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.doesNotMatch(html, /id="brightness"|Matrix brightness|id="companionDisplay"|Quote companion|id="previewMarketStates"|Preview market states|id="graphMode"|Mini graph|Price Chart/);
@@ -119,4 +119,15 @@ test("provides a searchable, filtered Yahoo instrument picker", () => {
   assert.match(renderer, /searchInstruments\(query\)/);
   assert.match(renderer, /Add selected/);
   assert.doesNotMatch(renderer, /class="symbol-input"/);
+});
+
+test("chooses quote values with one to three individual checkboxes", () => {
+  for (const kind of ["percent", "price", "change", "volume"]) {
+    assert.match(html, new RegExp(`<input type="checkbox" name="metric" value="${kind}">`));
+  }
+  assert.doesNotMatch(html, /id="metricSequence"/);
+  assert.match(renderer, /const MIN_METRICS = 1;/);
+  assert.match(renderer, /const MAX_METRICS = 3;/);
+  assert.match(renderer, /checkbox\.checked \? count <= MIN_METRICS : count >= MAX_METRICS/);
+  assert.match(renderer, /metrics: selectedMetrics\(\)/);
 });

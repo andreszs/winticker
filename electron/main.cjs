@@ -310,7 +310,7 @@ function loadSettings() {
   try {
     const storedSettings = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
     settings = normalizeSettings(storedSettings);
-    if (!Object.hasOwn(storedSettings, "cryptoProvider") || ["separator", "brightness", "companionDisplay", "previewMarketStates", "graphMode"].some((key) => Object.hasOwn(storedSettings, key))) persistSettings();
+    if (!Object.hasOwn(storedSettings, "cryptoProvider") || ["separator", "brightness", "companionDisplay", "previewMarketStates", "graphMode", "metricSequence"].some((key) => Object.hasOwn(storedSettings, key))) persistSettings();
   } catch {
     try {
       settings = normalizeSettings(JSON.parse(fs.readFileSync(legacySettingsPath(), "utf8")));
@@ -634,7 +634,7 @@ function displayItems() {
       };
     });
   }
-  const groups = metricGroups(settings.metricSequence, settings.displayMode);
+  const groups = metricGroups(settings.metrics, settings.displayMode);
   return symbols.flatMap((symbol, symbolIndex) => {
     const failure = quoteErrors.get(symbol) || null;
     const quote = quotes.get(symbol) || null;
@@ -1986,7 +1986,7 @@ function registerIpc() {
       || visibilityChanged
       || routingChanged
       || previous.displayMode !== next.displayMode
-      || previous.metricSequence !== next.metricSequence;
+      || previous.metrics.join("\0") !== next.metrics.join("\0");
     const transitionChanged = previous.transition !== next.transition;
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;

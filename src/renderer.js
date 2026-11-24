@@ -34,7 +34,7 @@ const elements = {
   showExtendedHours: document.querySelector("#showExtendedHours"), displayMode: document.querySelector("#displayMode"),
   transition: document.querySelector("#transition"), motionSpeed: document.querySelector("#motionSpeed"),
   holdSeconds: document.querySelector("#holdSeconds"), scrollDirection: document.querySelector("#scrollDirection"),
-  metricSequence: document.querySelector("#metricSequence"),
+  metricOptions: document.querySelector("#metricOptions"),
   pauseOnHover: document.querySelector("#pauseOnHover"), pulseOnUpdate: document.querySelector("#pulseOnUpdate"),
   statusBadge: document.querySelector("#statusBadge"), footerStatus: document.querySelector("#footerStatus"), footerStatusIndicator: document.querySelector("#footerStatusIndicator"),
   lastUpdated: document.querySelector("#lastUpdated"), updateDownload: document.querySelector("#updateDownload"), appVersion: document.querySelector("#appVersion"), repositoryLink: document.querySelector("#repositoryLink"), toast: document.querySelector("#toast"),
@@ -45,7 +45,25 @@ let searchTimer = null;
 let draggedRow = null;
 let dragStartOrder = "";
 let activeSettingsPage = "data";
-const settingsControls = [...elements.settingsModal.querySelectorAll("select, .toggle")];
+const settingsControls = [...elements.settingsModal.querySelectorAll('select, .toggle, input[name="metric"]')];
+const metricCheckboxes = [...elements.metricOptions.querySelectorAll('input[name="metric"]')];
+const MIN_METRICS = 1;
+const MAX_METRICS = 3;
+
+function selectedMetrics() {
+  return metricCheckboxes.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value);
+}
+
+// One to three values: lock the last checked box, and the unchecked boxes once three are chosen.
+function updateMetricAvailability() {
+  const count = selectedMetrics().length;
+  for (const checkbox of metricCheckboxes) {
+    const locked = checkbox.checked ? count <= MIN_METRICS : count >= MAX_METRICS;
+    checkbox.disabled = state.settingsSaving || locked;
+    checkbox.closest(".metric-option").title = !locked ? ""
+      : checkbox.checked ? "At least one value is required." : "Up to three values can be shown.";
+  }
+}
 const settingsNavButtons = [...elements.settingsModal.querySelectorAll("[data-settings-page]")];
 const settingsPages = [...elements.settingsModal.querySelectorAll("[data-settings-panel]")];
 
@@ -193,6 +211,7 @@ function updateSettingsAvailability() {
   elements.displayMode.disabled = appBar;
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
   elements.useAppBar.disabled = Boolean(state.appBarPlatform?.required);
+  updateMetricAvailability();
   elements.appBarDescription.textContent = state.appBarPlatform?.required
     ? "Windows 11 does not support DeskBands, so the top AppBar and continuous tape are the only available ticker host and mode."
     : "Show the ticker across the top of the primary monitor, reserve that desktop space, and use continuous tape.";
@@ -674,7 +693,8 @@ function renderSettings() {
   }
   elements.displayMode.value = state.settings.displayMode; elements.transition.value = state.settings.transition; elements.motionSpeed.value = state.settings.motionSpeed;
   elements.holdSeconds.value = String(state.settings.holdSeconds); elements.scrollDirection.value = state.settings.scrollDirection;
-  elements.metricSequence.value = state.settings.metricSequence;
+  const metrics = new Set(state.settings.metrics || ["percent"]);
+  for (const checkbox of metricCheckboxes) checkbox.checked = metrics.has(checkbox.value);
   const alpaca = state.providerCredentials?.alpaca || {};
   elements.alpacaCredentialStatus.textContent = alpaca.configured ? `Encrypted key ${alpaca.keyHint}` : "Not configured";
   elements.alpacaStreamStatus.textContent = alpaca.streamState === "live" ? "Live stream" : alpaca.streamState === "partial" ? "Partially live" : alpaca.streamState === "connecting" ? "Connecting…" : alpaca.streamState === "error" ? "Reconnecting…" : "REST fallback";
@@ -701,9 +721,9 @@ function settingsPayload(symbols) {
     updatesPaused: state.settings.updatesPaused === true,
     useAppBar: elements.useAppBar.classList.contains("on"),
     theme: elements.theme.value, showTitle: elements.showTitle.classList.contains("on"), showExtendedHours: elements.showExtendedHours.classList.contains("on"),
-    showPercentage: elements.metricSequence.value !== "price", displayMode: elements.displayMode.value, transition: elements.transition.value,
+    showPercentage: selectedMetrics().includes("percent"), displayMode: elements.displayMode.value, transition: elements.transition.value,
     motionSpeed: elements.motionSpeed.value, holdSeconds: Number(elements.holdSeconds.value), scrollDirection: elements.scrollDirection.value,
-    metricSequence: elements.metricSequence.value,
+    metrics: selectedMetrics(),
     pauseOnHover: elements.pauseOnHover.classList.contains("on"), pulseOnUpdate: elements.pulseOnUpdate.classList.contains("on") };
 }
 
@@ -988,8 +1008,13 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-[elements.dataProvider, elements.cryptoProvider, elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection, elements.metricSequence]
+[elements.dataProvider, elements.cryptoProvider, elements.refreshMinutes, elements.transition, elements.motionSpeed, elements.holdSeconds, elements.scrollDirection]
   .forEach((control) => control.addEventListener("change", saveModalSettings));
+metricCheckboxes.forEach((checkbox) => checkbox.addEventListener("change", () => {
+  if (selectedMetrics().length < MIN_METRICS) checkbox.checked = true;
+  updateMetricAvailability();
+  void saveModalSettings();
+}));
 elements.dataProvider.addEventListener("change", () => { updateSettingsAvailability(); updateRefreshWarnings(); });
 elements.cryptoProvider.addEventListener("change", () => { updateSettingsAvailability(); updateRefreshWarnings(); });
 elements.refreshMinutes.addEventListener("change", updateRefreshWarnings);

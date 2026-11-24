@@ -117,7 +117,8 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(defaults.transition, "vertical");
   assert.equal(defaults.motionSpeed, "classic");
   assert.equal(defaults.holdSeconds, 5);
-  assert.equal(defaults.metricSequence, "percent");
+  assert.deepEqual(defaults.metrics, ["percent"]);
+  assert.equal(Object.hasOwn(defaults, "metricSequence"), false);
   assert.equal(Object.hasOwn(defaults, "separator"), false);
   assert.equal(defaults.pauseOnHover, true);
   assert.equal(defaults.pulseOnUpdate, true);
@@ -126,7 +127,7 @@ test("normalizes genuine matrix motion and content options", () => {
   const customized = normalizeSettings({
     displayMode: "tape", transition: "dissolve", motionSpeed: "fast", holdSeconds: 8,
     scrollDirection: "right", companionDisplay: "price-chart", previewMarketStates: true, graphMode: "animated",
-    metricSequence: "market-details", separator: "bar", pauseOnHover: false,
+    metrics: ["volume", "price"], separator: "bar", pauseOnHover: false,
     pulseOnUpdate: false, brightness: "bright",
   });
   assert.equal(customized.displayMode, "tape");
@@ -134,7 +135,8 @@ test("normalizes genuine matrix motion and content options", () => {
   assert.equal(customized.motionSpeed, "fast");
   assert.equal(customized.holdSeconds, 8);
   assert.equal(customized.scrollDirection, "right");
-  assert.equal(customized.metricSequence, "market-details");
+  assert.deepEqual(customized.metrics, ["price", "volume"]);
+  assert.equal(customized.showPercentage, false);
   assert.equal(Object.hasOwn(customized, "separator"), false);
   assert.equal(customized.pauseOnHover, false);
   assert.equal(customized.pulseOnUpdate, false);
@@ -152,4 +154,13 @@ test("drops retired graph and market-state preview preferences", () => {
   assert.equal(Object.hasOwn(settings, "companionDisplay"), false);
   assert.equal(Object.hasOwn(settings, "previewMarketStates"), false);
   assert.equal(Object.hasOwn(settings, "graphMode"), false);
+});
+
+test("migrates the former metric sequence preset to individual values", () => {
+  assert.deepEqual(normalizeSettings({ metricSequence: "percent-price" }).metrics, ["percent", "price"]);
+  assert.deepEqual(normalizeSettings({ metricSequence: "market-details" }).metrics, ["percent", "price", "change"]);
+  assert.deepEqual(normalizeSettings({ showPercentage: false }).metrics, ["price"]);
+  assert.deepEqual(normalizeSettings({ metrics: [], metricSequence: "price" }).metrics, ["percent"]);
+  assert.deepEqual(normalizeSettings({ metrics: ["percent", "price", "change", "volume"] }).metrics, ["percent", "price", "change"]);
+  assert.equal(Object.hasOwn(normalizeSettings({ metricSequence: "price" }), "metricSequence"), false);
 });

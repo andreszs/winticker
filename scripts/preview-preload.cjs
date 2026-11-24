@@ -23,7 +23,7 @@ const sample = {
     motionSpeed: "classic",
     holdSeconds: 5,
     scrollDirection: "left",
-    metricSequence: "percent",
+    metrics: ["percent"],
     pauseOnHover: true,
     pulseOnUpdate: true,
   },

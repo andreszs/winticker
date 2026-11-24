@@ -271,14 +271,14 @@
 
             <section class="settings-page" id="settingsPageContent" role="tabpanel" data-settings-panel="content" hidden>
               <div class="settings-page-header"><span class="eyebrow">TICKER</span><h3>Content</h3><p>Choose the information each quote shows on the ticker.</p></div>
-              <div class="setting-row">
-                <div class="setting-copy"><strong>Metric sequence</strong><span>Choose percentage, price, both, or a concise set of market essentials.</span></div>
-                <select id="metricSequence" aria-label="Metric sequence">
-                  <option value="percent">Percentage</option>
-                  <option value="price">Price</option>
-                  <option value="percent-price">Percentage + price</option>
-                  <option value="market-details">Market essentials</option>
-                </select>
+              <div class="setting-row metric-setting-row">
+                <div class="setting-copy"><strong>Quote values</strong><span id="metricsHint">Choose 1 to 3 values for each symbol. Rotation shows them one after another; the tape shows them together.</span></div>
+                <div class="metric-options" id="metricOptions" role="group" aria-label="Quote values" aria-describedby="metricsHint">
+                  <label class="metric-option"><input type="checkbox" name="metric" value="percent"><span>Percentage</span></label>
+                  <label class="metric-option"><input type="checkbox" name="metric" value="price"><span>Price</span></label>
+                  <label class="metric-option"><input type="checkbox" name="metric" value="change"><span>Change</span></label>
+                  <label class="metric-option"><input type="checkbox" name="metric" value="volume"><span>Volume</span></label>
+                </div>
               </div>
               <div class="setting-row">
                 <div class="setting-copy"><strong>Show WinTicker prefix</strong><span>Prepend “WT” (WinTicker) before each stock symbol.</span></div>
