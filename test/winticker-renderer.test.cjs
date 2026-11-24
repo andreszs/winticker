@@ -39,7 +39,7 @@ test("adds an eight-neighbor color halo without softening active dots or the bac
   const pixel = ({ data, info }, x, y) => [...data.slice((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
   assert.deepEqual(pixel(regular, 11, 11), [120, 228, 199, 255]);
   assert.deepEqual(pixel(regular, 10, 11), [121, 227, 199, 46]);
-  assert.deepEqual(pixel(regular, 8, 10), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(regular, 8, 12), [0, 0, 0, 0]);
   assert.deepEqual(pixel(regular, 1, 1), [140, 153, 165, 40]);
 
   const sunsetSvg = renderDeskBandSvg({
@@ -47,7 +47,7 @@ test("adds an eight-neighbor color halo without softening active dots or the bac
     symbol: "NVDA", price: "$125.53", showPercentage: false, width: 289, height: 28,
   });
   const sunset = await sharp(Buffer.from(sunsetSvg)).raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual(pixel(sunset, 9, 14), [227, 83, 88, 92]);
+  assert.deepEqual(pixel(sunset, 9, 14), [241, 99, 58, 92]);
 });
 
 test("always renders square physical matrix dots", () => {
@@ -133,12 +133,12 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
     m: "#d44275", p: "#9257d4", b: "#95bbf2",
   };
   const patterns = {
-    REGULAR: [".........", ".........", "...ccc...", "...ccc...", "...ccc...", ".........", "........."],
-    PRE: [".........", "....y....", "y...y...y", ".y.....y.", "...ooo...", "..ooooo..", "rrrrrrrrr"],
+    REGULAR: [".........", ".c.....c.", "c..ccc..c", "c..ccc..c", "c..ccc..c", ".c.....c.", "........."],
+    PRE: ["y...y...y", ".y.....y.", "...yyy...", "..yyyyy..", ".ooooooo.", "rrrrrrrrr", "........."],
     PREPRE: [".o..o..o.", ".........", "...yyy...", ".o.yyy.o.", "...yyy...", ".........", ".o..o..o."],
-    POST: [".........", "...rrr...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", ".p.p.p.p.", "........."],
+    POST: [".........", ".........", "...ooo...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", "ppppppppp"],
     POSTPOST: ["...bbb...", "..bb.....", ".bb...y..", ".bb..yyy.", ".bb...y..", "..bb.....", "...bbb..."],
-    CLOSED: ["....bbb..", "...bb....", "..bb.....", "..bb.....", "..bb.....", "...bb....", "....bbb.."],
+    CLOSED: ["...bbb...", "..b...b..", "..b...b..", ".bbbbbbb.", ".bbb.bbb.", ".bbb.bbb.", ".bbbbbbb."],
   };
   const icons = Object.entries(patterns).map(([state, pattern]) => {
     const icon = matrixMarketStatus({ marketState: state, instrumentType: "EQUITY" }, layout, "screen");
