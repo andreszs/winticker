@@ -47,7 +47,7 @@ test("adds an eight-neighbor color halo without softening active dots or the bac
     symbol: "NVDA", price: "$125.53", showPercentage: false, width: 289, height: 28,
   });
   const sunset = await sharp(Buffer.from(sunsetSvg)).raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual(pixel(sunset, 9, 14), [241, 99, 58, 92]);
+  assert.deepEqual(pixel(sunset, 9, 14), [241, 182, 58, 92]);
 });
 
 test("always renders square physical matrix dots", () => {
@@ -131,13 +131,14 @@ test("draws the supplied 9x7 market icons cell-for-cell with their reference col
   const dotColors = {
     c: "#78e4c7", y: "#f1c73c", o: "#f1922c", r: "#f1653a",
     m: "#d44275", p: "#9257d4", b: "#95bbf2",
+    l: "#fbe9a6", a: "#f1a53a", w: "#ffffff", s: "#bcd4f6",
   };
   const patterns = {
     REGULAR: [".........", ".c.....c.", "c..ccc..c", "c..ccc..c", "c..ccc..c", ".c.....c.", "........."],
     PRE: ["y...y...y", ".y.....y.", "...yyy...", "..yyyyy..", ".ooooooo.", "rrrrrrrrr", "........."],
     PREPRE: ["y...y...y", ".y.....y.", "...yyy...", "..yyyyy..", ".ooooooo.", "rrrrrrrrr", "........."],
-    POST: [".........", ".........", "...ooo...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", "ppppppppp"],
-    POSTPOST: [".........", ".........", "...ooo...", "..rrrrr..", ".rrrrrrr.", "mmmmmmmmm", "ppppppppp"],
+    POST: ["...llll..", "..lll....", ".yyy...s.", ".yyy..sws", ".aaa...s.", "..ooo....", "...oooo.."],
+    POSTPOST: ["...llll..", "..lll....", ".yyy...s.", ".yyy..sws", ".aaa...s.", "..ooo....", "...oooo.."],
     CLOSED: ["...bbb...", "..b...b..", "..b...b..", ".bbbbbbb.", ".bbb.bbb.", ".bbb.bbb.", ".bbbbbbb."],
   };
   const icons = Object.entries(patterns).map(([state, pattern]) => {
