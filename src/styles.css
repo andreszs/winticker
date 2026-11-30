@@ -141,6 +141,11 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .symbol-button:hover, .symbol-button:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .symbol-button span, .symbol-button strong, .symbol-button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .symbol-button span { margin-bottom: 3px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .9px; }
+.symbol-button > span { display: flex; align-items: center; gap: 5px; }
+.symbol-button > span em { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
+.market-state-icon { display: inline-flex; flex: none; }
+.market-state-icon:empty { display: none; }
+.market-state-icon svg { display: block; width: 16px; height: 12px; margin: -2px 0; stroke: none; }
 .symbol-button strong { font-size: 14px; }
 .symbol-button small { margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 500; }
 .quote-preview { min-width: 0; text-align: right; }

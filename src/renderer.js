@@ -275,6 +275,29 @@ function closeSettings() {
 function currentSymbols() { return [...elements.watchlist.children].map((row) => row.dataset.symbol).filter(Boolean); }
 function removeIcon() { return `<svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12Zm2-10h8v10H8V9Zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5Z"/></svg>`; }
 function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="4.2"/></svg>`; }
+const MARKET_STATE_LABELS = Object.freeze({
+  REGULAR: "Market open",
+  PREPRE: "Pre-pre-market",
+  PRE: "Pre-market",
+  POST: "After-hours",
+  POSTPOST: "Post-post-market",
+  CLOSED: "Market closed",
+});
+function marketStateOf(quote) {
+  const marketState = String(quote?.marketState || "").trim().toUpperCase();
+  return state.marketStatusIcons?.patterns?.[marketState] ? marketState : null;
+}
+// Same dot-matrix pictograms the ticker draws, served by the main process so both stay in sync.
+function marketStateIcon(quote) {
+  const marketState = marketStateOf(quote);
+  if (!marketState) return "";
+  const { patterns, colors } = state.marketStatusIcons;
+  const pattern = patterns[marketState];
+  const columns = Math.max(...pattern.map((line) => line.length));
+  const dots = pattern.flatMap((line, y) => [...line].map((cell, x) => colors[cell] ? `<circle cx="${x * 2 + 1}" cy="${y * 2 + 1}" r=".8" fill="${colors[cell]}"/>` : "")).join("");
+  const label = MARKET_STATE_LABELS[marketState] || marketState;
+  return `<svg viewBox="0 0 ${columns * 2} ${pattern.length * 2}" role="img" aria-label="${escapeHtml(label)}"><title>${escapeHtml(label)}</title>${dots}</svg>`;
+}
 function bellIcon() { return `<svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>`; }
 function eyeIcon(hidden) {
   return hidden
@@ -364,7 +387,7 @@ function createStockRow(symbol, index) {
   row.className = `stock-row${hidden ? " symbol-hidden" : ""}${activeAlert ? " alert-active" : ""}${failure ? " quote-error" : ""}`; row.dataset.symbol = symbol;
   row.innerHTML = `
     <button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}">${gripIcon()}</button>
-    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>${escapeHtml(instrumentMarket || "Instrument")} · CLICK TO CHANGE</span><strong>${escapeHtml(symbol)}</strong><small>${escapeHtml(instrument.name)}</small></button></div>
+    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span><i class="market-state-icon">${marketStateIcon(quote)}</i><em>${escapeHtml(instrumentMarket || "Instrument")}</em></span><strong>${escapeHtml(symbol)}</strong><small>${escapeHtml(instrument.name)}</small></button></div>
     <div class="quote-preview"><strong>${hidden ? "Hidden" : quote ? escapeHtml(priceText(quote)) : failure ? "Quote unavailable" : "Waiting for quote"}</strong><span class="${failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${hidden ? "Not queried or shown in the ticker" : escapeHtml(failure?.errorDetail || failure?.error || instrumentName(symbol))}">${hidden ? "Not queried · not shown" : failure ? escapeHtml(failureDetail(failure)) : quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
     <button class="visibility-button${hidden ? " hidden" : ""}" type="button" title="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-pressed="${String(!hidden)}">${eyeIcon(hidden)}</button>
     <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
@@ -922,6 +945,7 @@ async function checkForUpdates() {
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
+  state.marketStatusIcons = snapshot.marketStatusIcons || state.marketStatusIcons;
   state.settings = snapshot.settings; state.appBarPlatform = snapshot.appBarPlatform || {}; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
   const persistedMetadata = new Map((snapshot.settings.instruments || []).map((item) => [item.symbol, item]));
   for (const [symbol, item] of state.instrumentMetadata) {
@@ -939,7 +963,9 @@ function applySnapshot(snapshot, preserveForm = false) {
     const hidden = (state.settings.hiddenSymbols || []).includes(symbol);
     const quote = hidden ? null : state.quotes.get(symbol); const failure = hidden ? null : state.quoteFailures.get(symbol); const preview = row.querySelector(".quote-preview");
     const instrument = instrumentDetails(symbol); const symbolButton = row.querySelector(".symbol-button");
-    symbolButton.querySelector("span").textContent = `${[instrument.typeLabel, instrument.exchange, instrument.currency].filter(Boolean).join(" · ") || "Instrument"} · CLICK TO CHANGE`;
+    symbolButton.querySelector("em").textContent = [instrument.typeLabel, instrument.exchange, instrument.currency].filter(Boolean).join(" · ") || "Instrument";
+    const marketIcon = marketStateIcon(quote); const iconSlot = symbolButton.querySelector(".market-state-icon");
+    if (iconSlot.dataset.icon !== marketIcon) { iconSlot.innerHTML = marketIcon; iconSlot.dataset.icon = marketIcon; }
     symbolButton.querySelector("small").textContent = instrument.name;
     row.classList.toggle("symbol-hidden", hidden);
     row.classList.toggle("quote-error", Boolean(failure));

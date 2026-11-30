@@ -45,7 +45,7 @@ const {
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
 const { classifyProviderFailure } = require("../lib/provider-errors.cjs");
-const { buildGridBackgroundPng, buildTapeStripPng, renderAnimatedDeskBandPng } = require("../lib/winticker-renderer.cjs");
+const { MARKET_STATUS_DOT_COLORS, MARKET_STATUS_PATTERNS, buildGridBackgroundPng, buildTapeStripPng, renderAnimatedDeskBandPng } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -965,6 +965,7 @@ function snapshot() {
     refreshing,
     lastUpdated,
     nextRefreshAt: nextAutomaticRefreshAt,
+    marketStatusIcons: { patterns: MARKET_STATUS_PATTERNS, colors: MARKET_STATUS_DOT_COLORS },
   };
 }
 
