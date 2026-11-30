@@ -33,6 +33,6 @@ test("keeps permanent provider errors visible without an automatic retry countdo
 
 test("shows instrument type, market, currency, and name in every watchlist row", () => {
   assert.match(renderer, /instrument\.typeLabel, instrument\.exchange, instrument\.currency/);
-  assert.match(renderer, /<small>\$\{escapeHtml\(instrument\.name\)\}<\/small>/);
+  assert.match(renderer, /querySelector\("small"\)\.textContent = instrument\.name/);
   assert.match(renderer, /const instruments = symbols\.map\(\(symbol\) => instrumentDetails\(symbol\)\)/);
 });

@@ -143,12 +143,13 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .symbol-button span { margin-bottom: 3px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .9px; }
 .symbol-button strong { font-size: 14px; }
 .symbol-button small { margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 500; }
-.quote-preview { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
-/* A dark LED module: black face, bevelled bezel and a faint glass reflection. Always dark, in both themes. */
-.matrix-panel { display: block; padding: 5px 6px; box-sizing: content-box; border: 1px solid #000; border-radius: 6px; background: radial-gradient(120% 140% at 50% 0%, #121519 0%, #07080a 60%, #030405 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 0 12px rgba(0,0,0,.85), 0 0 0 2px #1d2127, 0 1px 0 2px rgba(255,255,255,.08), 0 4px 10px rgba(5,10,20,.28); }
-.stock-row.symbol-hidden .matrix-panel { filter: saturate(.4) brightness(.7); }
-.quote-preview span { display: block; max-width: 100%; }
-.quote-preview span:empty { display: none; }
+.quote-preview { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; text-align: right; }
+.market-slot { display: none; }
+.quote-lines { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; }
+.quote-lines strong, .quote-lines em, .quote-lines span { display: block; max-width: 100%; }
+.quote-lines strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+.quote-lines em { margin-top: 3px; color: var(--muted); font-size: 10px; font-style: normal; }
+.quote-lines em:empty, .quote-lines span:empty { display: none; }
 .quote-preview span { margin-top: 5px; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .quote-preview .up { color: var(--mint); }
 .quote-preview .down { color: var(--danger); }
@@ -170,6 +171,23 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .remove-button:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .remove-button svg { width: 18px; height: 18px; }
 .remove-button .trash-icon { fill: currentColor; stroke: none; }
+
+/* Dot-matrix cards: the card's own HTML still lays out, takes clicks and focus,
+   but is invisible; a canvas behind it paints everything on the deskband grid.
+   Cards stay dark in both themes. */
+.card-matrix { display: none; }
+.watchlist.matrix-cards .stock-row { position: relative; overflow: hidden; border-color: #000; background: #07080a; box-shadow: inset 0 0 0 1px #1a1e24, 0 2px 8px rgba(5, 10, 20, .22); }
+.watchlist.matrix-cards .card-matrix { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
+.watchlist.matrix-cards .stock-row > :not(.card-matrix) { position: relative; z-index: 1; }
+.watchlist.matrix-cards .stock-row :is(button, span, strong, small, em) { color: transparent !important; background: transparent !important; text-decoration-color: transparent !important; box-shadow: none !important; }
+.watchlist.matrix-cards .stock-row svg, .watchlist.matrix-cards .alert-button > span { visibility: hidden; }
+.watchlist.matrix-cards .stock-row :is(.symbol-field, .quote-preview span) { opacity: 1; }
+.watchlist.matrix-cards .drag-handle { opacity: 1; }
+.watchlist.matrix-cards .stock-row :focus-visible { outline: 1px dotted #5ce1e6 !important; outline-offset: 1px; }
+.watchlist.matrix-cards .symbol-button :is(span, strong, small), .watchlist.matrix-cards .quote-lines > * { height: 14px; margin: 0 0 4px; line-height: 14px; font-size: 11px; letter-spacing: 0; }
+.watchlist.matrix-cards .symbol-button small, .watchlist.matrix-cards .quote-lines > :last-child { margin-bottom: 0; }
+.watchlist.matrix-cards .market-slot { display: block; width: 22px; height: 18px; }
+.watchlist.matrix-cards .quote-lines { min-width: var(--mx-quote-width, 120px); align-items: stretch; }
 
 .modal.alert-modal { width: min(620px, 100%); max-height: calc(100vh - 50px); overflow-y: auto; }
 .alert-current { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
