@@ -45,7 +45,7 @@ const {
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
 const { classifyProviderFailure } = require("../lib/provider-errors.cjs");
-const { MARKET_STATUS_DOT_COLORS, MARKET_STATUS_PATTERNS, buildGridBackgroundPng, buildTapeStripPng, renderAnimatedDeskBandPng } = require("../lib/winticker-renderer.cjs");
+const { buildQuotePanel, quotePanelColumns, buildGridBackgroundPng, buildTapeStripPng, renderAnimatedDeskBandPng } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -965,8 +965,32 @@ function snapshot() {
     refreshing,
     lastUpdated,
     nextRefreshAt: nextAutomaticRefreshAt,
-    marketStatusIcons: { patterns: MARKET_STATUS_PATTERNS, colors: MARKET_STATUS_DOT_COLORS },
+    quotePanels: quotePanelsForWatchlist(),
   };
+}
+
+// Dot-matrix panels for the main window's cards, one per watchlist symbol, all
+// sharing one width so the cards line up.
+function quotePanelsForWatchlist() {
+  const hiddenSymbols = new Set(settings.hiddenSymbols || []);
+  const items = settings.symbols.map((symbol) => {
+    const hidden = hiddenSymbols.has(symbol);
+    const quote = hidden ? null : quotes.get(symbol) || null;
+    const failure = hidden ? null : quoteErrors.get(symbol) || null;
+    const hasPrice = Number.isFinite(Number(quote?.price));
+    return {
+      symbol,
+      hidden,
+      quote,
+      price: hasPrice ? formatPrice(quote) : "",
+      percent: hasPrice ? formatPercent(quote) : "",
+      errorActive: Boolean(failure),
+      errorStatus: failure?.status || null,
+      alertActive: !hidden && alerts.some((alert) => alert.symbol === symbol && alert.status === "triggered"),
+    };
+  });
+  const columns = quotePanelColumns(items);
+  return Object.fromEntries(items.map((item) => [item.symbol, buildQuotePanel(item, columns)]));
 }
 
 function xmlEscape(value) {

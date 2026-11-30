@@ -283,20 +283,44 @@ const MARKET_STATE_LABELS = Object.freeze({
   POSTPOST: "Post-post-market",
   CLOSED: "Market closed",
 });
-function marketStateOf(quote) {
-  const marketState = String(quote?.marketState || "").trim().toUpperCase();
-  return state.marketStatusIcons?.patterns?.[marketState] ? marketState : null;
+// Each card's dot-matrix panel. The main process composes the lit cells with the
+// ticker's font and pictograms; the window paints them as round LEDs.
+const PANEL_PITCH = 3;
+const PANEL_UNLIT = "rgba(150, 165, 185, 0.09)";
+function panelLabel(symbol, quote, failure, hidden) {
+  if (hidden) return `${symbol}: hidden`;
+  if (failure) return `${symbol}: ${failure.error || "quote unavailable"}`;
+  if (!quote) return `${symbol}: waiting for quote`;
+  const market = MARKET_STATE_LABELS[String(quote.marketState || "").toUpperCase()];
+  return [`${symbol} ${priceText(quote)}`, percentText(quote), market].filter(Boolean).join(" · ");
 }
-// Same dot-matrix pictograms the ticker draws, served by the main process so both stay in sync.
-function marketStateIcon(quote) {
-  const marketState = marketStateOf(quote);
-  if (!marketState) return "";
-  const { patterns, colors } = state.marketStatusIcons;
-  const pattern = patterns[marketState];
-  const columns = Math.max(...pattern.map((line) => line.length));
-  const dots = pattern.flatMap((line, y) => [...line].map((cell, x) => colors[cell] ? `<circle cx="${x * 2 + 1}" cy="${y * 2 + 1}" r=".8" fill="${colors[cell]}"/>` : "")).join("");
-  const label = MARKET_STATE_LABELS[marketState] || marketState;
-  return `<svg viewBox="0 0 ${columns * 2} ${pattern.length * 2}" role="img" aria-label="${escapeHtml(label)}"><title>${escapeHtml(label)}</title>${dots}</svg>`;
+function drawQuotePanel(canvas, panel) {
+  const columns = panel?.columns || 44; const rows = panel?.rows || 18;
+  const key = JSON.stringify(panel?.cells || []) + columns;
+  const ratio = window.devicePixelRatio || 1;
+  if (canvas.dataset.key === key && Number(canvas.dataset.ratio) === ratio) return;
+  canvas.dataset.key = key; canvas.dataset.ratio = String(ratio);
+  canvas.style.width = `${columns * PANEL_PITCH}px`; canvas.style.height = `${rows * PANEL_PITCH}px`;
+  canvas.width = Math.round(columns * PANEL_PITCH * ratio); canvas.height = Math.round(rows * PANEL_PITCH * ratio);
+  const context = canvas.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, columns * PANEL_PITCH, rows * PANEL_PITCH);
+  const led = (column, row, radius) => { context.beginPath(); context.arc(column * PANEL_PITCH + PANEL_PITCH / 2, row * PANEL_PITCH + PANEL_PITCH / 2, radius, 0, Math.PI * 2); context.fill(); };
+  context.fillStyle = PANEL_UNLIT;
+  for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) led(column, row, 1.05);
+  const cells = panel?.cells || [];
+  // A soft bloom first, then the crisp lit LED on top of it.
+  context.shadowBlur = 5;
+  for (const [column, row, color] of cells) { context.shadowColor = color; context.fillStyle = color; led(column, row, 1.2); }
+  context.shadowBlur = 0;
+  for (const [column, row, color] of cells) { context.fillStyle = color; led(column, row, 1.15); }
+}
+function updateQuotePanel(row, symbol, quote, failure, hidden) {
+  const canvas = row.querySelector(".matrix-panel");
+  if (!canvas) return;
+  drawQuotePanel(canvas, state.quotePanels?.[symbol]);
+  const label = panelLabel(symbol, quote, failure, hidden);
+  canvas.setAttribute("aria-label", label); canvas.title = label;
 }
 function bellIcon() { return `<svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>`; }
 function eyeIcon(hidden) {
@@ -387,8 +411,8 @@ function createStockRow(symbol, index) {
   row.className = `stock-row${hidden ? " symbol-hidden" : ""}${activeAlert ? " alert-active" : ""}${failure ? " quote-error" : ""}`; row.dataset.symbol = symbol;
   row.innerHTML = `
     <button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}">${gripIcon()}</button>
-    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span><i class="market-state-icon">${marketStateIcon(quote)}</i><em>${escapeHtml(instrumentMarket || "Instrument")}</em></span><strong>${escapeHtml(symbol)}</strong><small>${escapeHtml(instrument.name)}</small></button></div>
-    <div class="quote-preview"><strong>${hidden ? "Hidden" : quote ? escapeHtml(priceText(quote)) : failure ? "Quote unavailable" : "Waiting for quote"}</strong><span class="${failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : ""}" title="${hidden ? "Not queried or shown in the ticker" : escapeHtml(failure?.errorDetail || failure?.error || instrumentName(symbol))}">${hidden ? "Not queried · not shown" : failure ? escapeHtml(failureDetail(failure)) : quote ? escapeHtml(percentText(quote)) : escapeHtml(instrumentName(symbol))}</span></div>
+    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span>${escapeHtml(instrumentMarket || "Instrument")}</span><strong>${escapeHtml(symbol)}</strong><small>${escapeHtml(instrument.name)}</small></button></div>
+    <div class="quote-preview"><canvas class="matrix-panel" role="img"></canvas><span class="${failure ? "error" : ""}" title="${hidden ? "Not queried or shown in the ticker" : escapeHtml(failure?.errorDetail || failure?.error || "")}">${hidden ? "Not queried · not shown" : failure ? escapeHtml(failureDetail(failure)) : ""}</span></div>
     <button class="visibility-button${hidden ? " hidden" : ""}" type="button" title="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-pressed="${String(!hidden)}">${eyeIcon(hidden)}</button>
     <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
     <button class="remove-button" type="button" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button>`;
@@ -396,6 +420,7 @@ function createStockRow(symbol, index) {
   row.querySelector(".visibility-button").addEventListener("click", (event) => void toggleSymbolVisibility(row, event.currentTarget));
   row.querySelector(".alert-button").addEventListener("click", (event) => openAlertModal(symbol, event.currentTarget));
   bindQuoteErrorDetail(row.querySelector(".quote-preview span"), symbol, failure);
+  updateQuotePanel(row, symbol, quote, failure, hidden);
   const handle = row.querySelector(".drag-handle");
   handle.addEventListener("dragstart", (event) => {
     draggedRow = row; dragStartOrder = currentSymbols().join("\0");
@@ -945,7 +970,7 @@ async function checkForUpdates() {
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
-  state.marketStatusIcons = snapshot.marketStatusIcons || state.marketStatusIcons;
+  state.quotePanels = snapshot.quotePanels || state.quotePanels || {};
   state.settings = snapshot.settings; state.appBarPlatform = snapshot.appBarPlatform || {}; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
   const persistedMetadata = new Map((snapshot.settings.instruments || []).map((item) => [item.symbol, item]));
   for (const [symbol, item] of state.instrumentMetadata) {
@@ -963,16 +988,14 @@ function applySnapshot(snapshot, preserveForm = false) {
     const hidden = (state.settings.hiddenSymbols || []).includes(symbol);
     const quote = hidden ? null : state.quotes.get(symbol); const failure = hidden ? null : state.quoteFailures.get(symbol); const preview = row.querySelector(".quote-preview");
     const instrument = instrumentDetails(symbol); const symbolButton = row.querySelector(".symbol-button");
-    symbolButton.querySelector("em").textContent = [instrument.typeLabel, instrument.exchange, instrument.currency].filter(Boolean).join(" · ") || "Instrument";
-    const marketIcon = marketStateIcon(quote); const iconSlot = symbolButton.querySelector(".market-state-icon");
-    if (iconSlot.dataset.icon !== marketIcon) { iconSlot.innerHTML = marketIcon; iconSlot.dataset.icon = marketIcon; }
+    symbolButton.querySelector("span").textContent = [instrument.typeLabel, instrument.exchange, instrument.currency].filter(Boolean).join(" · ") || "Instrument";
     symbolButton.querySelector("small").textContent = instrument.name;
     row.classList.toggle("symbol-hidden", hidden);
     row.classList.toggle("quote-error", Boolean(failure));
-    preview.querySelector("strong").textContent = hidden ? "Hidden" : quote ? priceText(quote) : failure ? "Quote unavailable" : "Waiting for quote";
-    const detail = preview.querySelector("span"); detail.textContent = hidden ? "Not queried · not shown" : failure ? failureDetail(failure) : quote ? percentText(quote) : instrument.name;
-    detail.className = failure ? "error" : quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
-    detail.title = hidden ? "Not queried or shown in the ticker" : failure?.errorDetail || failure?.error || instrument.name;
+    updateQuotePanel(row, symbol, quote, failure, hidden);
+    const detail = preview.querySelector("span"); detail.textContent = hidden ? "Not queried · not shown" : failure ? failureDetail(failure) : "";
+    detail.className = failure ? "error" : "";
+    detail.title = hidden ? "Not queried or shown in the ticker" : failure?.errorDetail || failure?.error || "";
     bindQuoteErrorDetail(detail, symbol, failure);
   });
   refreshAlertDecorations();

@@ -125,10 +125,10 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .button:disabled { cursor: not-allowed; opacity: .5; }
 
 .watchlist { display: grid; gap: 7px; margin-bottom: 16px; }
-.stock-row { min-height: 72px; padding: 8px 10px 8px 4px; display: grid; grid-template-columns: 18px minmax(190px, 1.25fr) minmax(170px, 1fr) auto auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); user-select: none; -webkit-user-select: none; }
+.stock-row { min-height: 72px; padding: 8px 10px 8px 4px; display: grid; grid-template-columns: 18px minmax(160px, 1fr) auto auto auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); user-select: none; -webkit-user-select: none; }
 .stock-row.alert-active { animation: alert-row-flash 1.3s step-end infinite; }
 .stock-row.quote-error { border-color: color-mix(in srgb, #f0a329 58%, var(--line)); }
-.stock-row.symbol-hidden .symbol-field, .stock-row.symbol-hidden .quote-preview { opacity: .52; }
+.stock-row.symbol-hidden .symbol-field, .stock-row.symbol-hidden .quote-preview span { opacity: .52; }
 .drag-handle { width: 18px; height: 48px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 5px; outline: none; background: transparent; color: var(--muted); opacity: 0; cursor: grab; transition: color .12s, opacity .12s, background-color .12s; }
 .drag-handle:active { cursor: grabbing; }
 .grip-icon { width: 18px; height: 22px; }
@@ -141,17 +141,15 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .symbol-button:hover, .symbol-button:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .symbol-button span, .symbol-button strong, .symbol-button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .symbol-button span { margin-bottom: 3px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .9px; }
-.symbol-button > span { display: flex; align-items: center; gap: 5px; }
-.symbol-button > span em { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
-.market-state-icon { display: inline-flex; flex: none; }
-.market-state-icon:empty { display: none; }
-.market-state-icon svg { display: block; width: 16px; height: 12px; margin: -2px 0; stroke: none; }
 .symbol-button strong { font-size: 14px; }
 .symbol-button small { margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 500; }
-.quote-preview { min-width: 0; text-align: right; }
-.quote-preview strong, .quote-preview span { display: block; }
-.quote-preview strong { font-size: 13px; font-variant-numeric: tabular-nums; }
-.quote-preview span { margin-top: 3px; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.quote-preview { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+/* A dark LED module: black face, bevelled bezel and a faint glass reflection. Always dark, in both themes. */
+.matrix-panel { display: block; padding: 5px 6px; box-sizing: content-box; border: 1px solid #000; border-radius: 6px; background: radial-gradient(120% 140% at 50% 0%, #121519 0%, #07080a 60%, #030405 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 0 12px rgba(0,0,0,.85), 0 0 0 2px #1d2127, 0 1px 0 2px rgba(255,255,255,.08), 0 4px 10px rgba(5,10,20,.28); }
+.stock-row.symbol-hidden .matrix-panel { filter: saturate(.4) brightness(.7); }
+.quote-preview span { display: block; max-width: 100%; }
+.quote-preview span:empty { display: none; }
+.quote-preview span { margin-top: 5px; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .quote-preview .up { color: var(--mint); }
 .quote-preview .down { color: var(--danger); }
 .quote-preview .error { color: #c67a00; font-weight: 700; }
