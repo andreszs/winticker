@@ -74,6 +74,7 @@ const { quotePriceChanged } = require("../lib/quote-pulse.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
 const appBarExecutablePath = path.resolve(__dirname, "..", "native", "bin", "WinTickerAppBar.exe");
+const deskBandInstallerPath = path.resolve(__dirname, "..", "native", "bin", "WinTickerDeskBandInstaller.exe");
 const WINDOWS_APP_ID = "net.argim.winticker";
 const WINDOWS_TOAST_ACTIVATOR = "7D1A4D58-9176-4E64-AD30-2F0A5A8E8146";
 
@@ -351,6 +352,39 @@ function stopAppBar() {
     console.error("Could not stop the WinTicker AppBar:", error);
   }
   appBarProcess = null;
+}
+
+// Explorer hosts the deskband, so it outlives the app and would keep showing
+// the last frame after a quit. Hide it on quit and bring it back on the next
+// start, but only when the quit hid it: a band the user removed through the
+// taskbar's Toolbars menu stays removed.
+function deskBandQuitMarkerPath() {
+  return path.join(app.getPath("userData"), "deskband-hidden-on-quit");
+}
+
+function setDeskBandVisible(visible) {
+  if (process.platform !== "win32" || requiresAppBar() || !fs.existsSync(deskBandInstallerPath)) return false;
+  try {
+    const result = spawnSync(deskBandInstallerPath, [visible ? "show" : "hide"], { windowsHide: true, timeout: 4000, stdio: "ignore" });
+    return result.status === 0;
+  } catch (error) {
+    console.error(`Could not ${visible ? "show" : "hide"} the WinTicker deskband:`, error);
+    return false;
+  }
+}
+
+function hideDeskBandForQuit() {
+  // In AppBar mode the AppBar re-shows the band when it stops; hide it again,
+  // and leave no marker because the AppBar hides it itself on the next start.
+  if (!setDeskBandVisible(false) || settings.useAppBar) return;
+  try { writeFileAtomic(deskBandQuitMarkerPath(), Buffer.from(new Date().toISOString(), "utf8")); } catch { }
+}
+
+function restoreDeskBandAfterQuit() {
+  const marker = deskBandQuitMarkerPath();
+  if (!fs.existsSync(marker)) return;
+  try { fs.rmSync(marker, { force: true }); } catch { }
+  if (!settings.useAppBar) setDeskBandVisible(true);
 }
 
 function syncAppBarMode() {
@@ -2093,13 +2127,31 @@ app.on("second-instance", async (_event, commandLine) => {
   if (alertId) acknowledgeAlert(alertId);
   else if (!await handleNativeCommand(commandLine) && !shouldStartHidden(commandLine)) showWindow();
 });
-app.on("before-quit", () => { quitting = true; stopProviderStreams(); stopAppBar(); });
+app.on("before-quit", () => {
+  // A second instance only forwards its command line to the running one, so
+  // it must not tear down the AppBar or the deskband on its way out.
+  if (!hasLock) return;
+  quitting = true;
+  stopProviderStreams();
+  stopAppBar();
+  hideDeskBandForQuit();
+});
 app.on("window-all-closed", () => {
   // WinTicker keeps running in the Windows taskbar and notification area.
 });
 
 app.whenReady().then(async () => {
+  if (!hasLock) return;
   loadSettings();
+  // "Quit WinTicker" from the deskband starts electron with --quit. When no
+  // instance was running there is nothing to forward it to: just clear the
+  // stale band and exit, instead of starting up and opening the window.
+  if (process.argv.includes("--quit")) {
+    quitting = true;
+    app.quit();
+    return;
+  }
+  restoreDeskBandAfterQuit();
   ensureInstrumentMetadata();
   await restoreProviderCredentials();
   loadAlerts();
