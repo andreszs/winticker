@@ -125,7 +125,7 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .button:disabled { cursor: not-allowed; opacity: .5; }
 
 .watchlist { display: grid; gap: 7px; margin-bottom: 16px; }
-.stock-row { min-height: 72px; padding: 8px 10px 8px 4px; display: grid; grid-template-columns: 18px minmax(160px, 1fr) auto auto auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); user-select: none; -webkit-user-select: none; }
+.stock-row { min-height: 54px; padding: 6px 10px 6px 4px; display: grid; grid-template-columns: 18px minmax(160px, 1fr) auto auto auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); user-select: none; -webkit-user-select: none; }
 .stock-row.alert-active { animation: alert-row-flash 1.3s step-end infinite; }
 .stock-row.quote-error { border-color: color-mix(in srgb, #f0a329 58%, var(--line)); }
 .stock-row.symbol-hidden .symbol-field, .stock-row.symbol-hidden .quote-preview span { opacity: .52; }
@@ -140,9 +140,10 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .symbol-button { width: 100%; padding: 4px 6px; border: 0; border-radius: 7px; outline: none; color: var(--text); background: transparent; text-align: left; cursor: pointer; }
 .symbol-button:hover, .symbol-button:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .symbol-button span, .symbol-button strong, .symbol-button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.symbol-button span { margin-bottom: 3px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .9px; }
-.symbol-button strong { font-size: 14px; }
-.symbol-button small { margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 500; }
+.symbol-button > span:first-child { margin-bottom: 3px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .9px; }
+.symbol-button .symbol-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.symbol-button strong { flex: none; font-size: 14px; }
+.symbol-button small { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 10px; font-weight: 500; }
 .quote-preview { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; text-align: right; }
 .market-slot { display: none; }
 .quote-lines { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; }
@@ -185,7 +186,8 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .watchlist.matrix-cards .drag-handle { opacity: 1; }
 .watchlist.matrix-cards .stock-row :focus-visible { outline: 1px dotted #5ce1e6 !important; outline-offset: 1px; }
 .watchlist.matrix-cards .symbol-button :is(span, strong, small), .watchlist.matrix-cards .quote-lines > * { height: 14px; margin: 0 0 4px; line-height: 14px; font-size: 11px; letter-spacing: 0; }
-.watchlist.matrix-cards .symbol-button small, .watchlist.matrix-cards .quote-lines > :last-child { margin-bottom: 0; }
+.watchlist.matrix-cards .symbol-button .symbol-line, .watchlist.matrix-cards .symbol-button .symbol-line > *, .watchlist.matrix-cards .quote-lines > :last-child { margin-bottom: 0; }
+.watchlist.matrix-cards .symbol-line { gap: 10px; }
 .watchlist.matrix-cards .market-slot { display: block; width: 22px; height: 18px; }
 .watchlist.matrix-cards .quote-lines { min-width: var(--mx-quote-width, 120px); align-items: stretch; }
 

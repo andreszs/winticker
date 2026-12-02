@@ -421,10 +421,15 @@ function watchMatrixCard(row) {
   const repaint = () => scheduleMatrixPaint(row);
   for (const type of ["pointerover", "pointerout", "focusin", "focusout"]) row.addEventListener(type, repaint);
 }
-// The quote column is as wide as the widest price or change in the watchlist.
+// The quote column is as wide as the widest price or change in the watchlist,
+// and each ticker symbol is as wide as its dots, so the company name follows
+// it on the same line.
 function layoutMatrixCards() {
   if (!matrix.assets) return;
   const ratio = window.devicePixelRatio || 1; const pitch = matrix.assets.grid.pitch;
+  for (const element of elements.watchlist.querySelectorAll('[data-mx="symbol"]')) {
+    element.style.width = `${Math.ceil((matrixTextColumns(element.textContent) * pitch) / ratio)}px`;
+  }
   let widest = 0;
   for (const element of elements.watchlist.querySelectorAll(".quote-lines [data-mx]")) {
     if (element.dataset.mx === "error" || element.dataset.mx === "muted") continue;
@@ -479,7 +484,7 @@ function fillQuotePreview(row) {
   price.dataset.mxText = hidden ? "OFF" : quote ? priceText(quote) : failure ? (failure.errorStatus ? `ERR ${failure.errorStatus}` : "DATA ERR") : "- - -";
   price.dataset.mx = hidden || (!quote && !failure) ? "muted" : !quote ? "error" : alertActive ? "alert" : "price";
   const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
-  const hasChange = Boolean(quote) && Number.isFinite(quote.changePercent);
+  const hasChange = Boolean(quote) && !failure && Number.isFinite(quote.changePercent);
   change.textContent = hasChange ? percentText(quote) : "";
   change.dataset.mxText = hasChange ? `${quote.changePercent >= 0 ? "+" : ""}${quote.changePercent.toFixed(2)}%` : "";
   change.dataset.mx = direction;
@@ -580,7 +585,7 @@ function createStockRow(symbol, index) {
   row.innerHTML = `
     <canvas class="card-matrix" aria-hidden="true"></canvas>
     <button class="drag-handle" type="button" draggable="true" data-mx-icon="grip" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}">${gripIcon()}</button>
-    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span data-mx="label"></span><strong data-mx="symbol">${escapeHtml(symbol)}</strong><small data-mx="name"></small></button></div>
+    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span data-mx="label"></span><span class="symbol-line"><strong data-mx="symbol">${escapeHtml(symbol)}</strong><small data-mx="name"></small></span></button></div>
     <div class="quote-preview"><i class="market-slot" aria-hidden="true"></i><div class="quote-lines"><strong data-mx-align="right"></strong><em data-mx-align="right"></em><span data-mx-align="right"></span></div></div>
     <button class="visibility-button${hidden ? " hidden" : ""}" type="button" data-mx-icon="${hidden ? "eyeClosed" : "eye"}" title="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-pressed="${String(!hidden)}">${eyeIcon(hidden)}</button>
     <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" data-mx-icon="bell"${symbolAlerts.length ? ` data-mx-badge="${symbolAlerts.length}"` : ""} title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
