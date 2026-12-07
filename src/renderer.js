@@ -24,7 +24,7 @@ const elements = {
   themeToggleButton: document.querySelector("#themeToggleButton"), refreshButton: document.querySelector("#refreshButton"), settingsButton: document.querySelector("#settingsButton"),
   settingsModal: document.querySelector("#settingsModal"), settingsCloseButton: document.querySelector("#settingsCloseButton"),
   closeButton: document.querySelector("#closeButton"),
-  dataProvider: document.querySelector("#dataProvider"), providerDescription: document.querySelector("#providerDescription"), cryptoProvider: document.querySelector("#cryptoProvider"), cryptoProviderDescription: document.querySelector("#cryptoProviderDescription"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"),
+  dataProvider: document.querySelector("#dataProvider"), providerDescription: document.querySelector("#providerDescription"), cryptoProvider: document.querySelector("#cryptoProvider"), cryptoProviderDescription: document.querySelector("#cryptoProviderDescription"), refreshMinutes: document.querySelector("#refreshMinutes"), refreshSettingTitle: document.querySelector("#refreshSettingTitle"), refreshSettingDescription: document.querySelector("#refreshSettingDescription"), mainRefreshWarning: document.querySelector("#mainRefreshWarning"), settingsRefreshWarning: document.querySelector("#settingsRefreshWarning"), launchAtLogin: document.querySelector("#launchAtLogin"), launchAtLoginDescription: document.querySelector("#launchAtLoginDescription"),
   alpacaCredentials: document.querySelector("#alpacaCredentials"), alpacaCredentialStatus: document.querySelector("#alpacaCredentialStatus"), alpacaStreamStatus: document.querySelector("#alpacaStreamStatus"),
   alpacaKeyId: document.querySelector("#alpacaKeyId"), alpacaSecretKey: document.querySelector("#alpacaSecretKey"), alpacaConnectButton: document.querySelector("#alpacaConnectButton"), alpacaClearButton: document.querySelector("#alpacaClearButton"),
   finnhubCredentials: document.querySelector("#finnhubCredentials"), finnhubCredentialStatus: document.querySelector("#finnhubCredentialStatus"), finnhubStreamStatus: document.querySelector("#finnhubStreamStatus"),
@@ -211,8 +211,14 @@ function updateSettingsAvailability() {
   elements.displayMode.disabled = appBar;
   elements.transition.disabled = tape; elements.holdSeconds.disabled = tape; elements.scrollDirection.disabled = !tape;
   elements.useAppBar.disabled = Boolean(state.appBarPlatform?.required);
+  elements.launchAtLogin.disabled = Boolean(state.appBarPlatform?.storeBuild);
+  elements.launchAtLoginDescription.textContent = state.appBarPlatform?.storeBuild
+    ? "Managed by Windows under Settings › Apps › Startup."
+    : "Start quietly and keep quotes available in the tray.";
   updateMetricAvailability();
-  elements.appBarDescription.textContent = state.appBarPlatform?.required
+  elements.appBarDescription.textContent = state.appBarPlatform?.storeBuild
+    ? "The Microsoft Store edition always uses the top AppBar with continuous tape."
+    : state.appBarPlatform?.required
     ? "Windows 11 does not support DeskBands, so the top AppBar and continuous tape are the only available ticker host and mode."
     : "Show the ticker across the top of the primary monitor, reserve that desktop space, and use continuous tape.";
   const provider = elements.dataProvider.value;
@@ -940,6 +946,8 @@ async function checkForUpdates() {
     const result = await window.winTicker.checkForUpdates();
     if (result.status === "available") {
       state.updateStatus = { kind: "update", message: `Version ${result.latestVersion} is available.`, releaseUrl: result.releaseUrl };
+    } else if (result.status === "store") {
+      state.updateStatus = { kind: "success", message: "Updates are installed by Microsoft Store.", releaseUrl: null };
     } else if (result.status === "current") {
       state.updateStatus = { kind: "success", message: "WinTicker is up to date.", releaseUrl: null };
     } else {

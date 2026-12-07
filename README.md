@@ -22,6 +22,19 @@ The stable native host publishes its exact client width, height, DPI and taskbar
 
 The bundled Matrix Sans Screen and Matrix Sans Print font files are distributed under the SIL Open Font License 1.1; its text is included at `assets/fonts/OFL-MatrixSans.txt`.
 
+## Microsoft Store build
+
+```powershell
+$env:WINTICKER_STORE_IDENTITY_NAME = "<Package/Identity/Name>"
+$env:WINTICKER_STORE_PUBLISHER = "<Package/Identity/Publisher>"
+$env:WINTICKER_STORE_PUBLISHER_DISPLAY_NAME = "<PublisherDisplayName>"
+npm run store:build
+```
+
+`dist\WinTicker-<version>-x64.appx` is the unsigned package to upload to Partner Center; the Store signs it. The identity values come from Partner Center → Product management → Product identity. Without them the build uses a local `WinTicker.Dev` identity that can be installed for testing with `Add-AppxPackage -Register` on the unpacked manifest (Developer Mode).
+
+MSIX virtualizes the registry and AppData, so Explorer could never load a DeskBand registered from the package. The Store edition therefore always uses the top AppBar with continuous tape, starts through the package startup task (Settings › Apps › Startup), and leaves updates to the Store instead of checking GitHub releases.
+
 ## Development
 
 ```powershell

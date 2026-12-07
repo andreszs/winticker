@@ -72,14 +72,25 @@ const { failedMarketStatus } = require("../lib/provider-market-status.cjs");
 const { isCryptoSymbol, providerForSymbol } = require("../lib/provider-routing.cjs");
 const { quotePriceChanged } = require("../lib/quote-pulse.cjs");
 
-const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
-const appBarExecutablePath = path.resolve(__dirname, "..", "native", "bin", "WinTickerAppBar.exe");
-const deskBandInstallerPath = path.resolve(__dirname, "..", "native", "bin", "WinTickerDeskBandInstaller.exe");
+// Microsoft Store (MSIX) builds run with a virtualized registry and AppData that
+// Explorer cannot see, so they use the AppBar host and let the Store handle
+// updates and startup.
+const isStoreBuild = process.windowsStore === true;
+// Executables cannot run from inside app.asar; packaged builds unpack native/bin.
+function nativeBinPath(name) {
+  return path.resolve(__dirname, "..", "native", "bin", name).replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+}
+const generatedWindowsIconPath = nativeBinPath("WinTicker.ico");
+const appBarExecutablePath = nativeBinPath("WinTickerAppBar.exe");
+const deskBandInstallerPath = nativeBinPath("WinTickerDeskBandInstaller.exe");
 const WINDOWS_APP_ID = "net.argim.winticker";
 const WINDOWS_TOAST_ACTIVATOR = "7D1A4D58-9176-4E64-AD30-2F0A5A8E8146";
 
 app.setName("WinTicker");
-if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_ID);
+// Packaged Store builds already carry the package's AppUserModelID.
+if (process.platform === "win32" && !isStoreBuild) app.setAppUserModelId(WINDOWS_APP_ID);
+// The Store manifest registers this CLSID as the toast activation COM server.
+if (process.platform === "win32" && isStoreBuild) app.setToastActivatorCLSID(`{${WINDOWS_TOAST_ACTIVATOR}}`);
 const startHidden = shouldStartHidden(process.argv);
 
 const hasLock = app.requestSingleInstanceLock();
@@ -344,13 +355,14 @@ function windowsBuildNumber() {
 }
 
 function requiresAppBar() {
-  return process.platform === "win32" && windowsBuildNumber() >= 22000;
+  return process.platform === "win32" && (isStoreBuild || windowsBuildNumber() >= 22000);
 }
 
 function appBarPlatform() {
   return {
     supported: process.platform === "win32",
     required: requiresAppBar(),
+    storeBuild: isStoreBuild,
     windowsBuild: windowsBuildNumber(),
   };
 }
@@ -502,7 +514,7 @@ function windowIcon() {
 }
 
 function ensureNotificationShortcut() {
-  if (process.platform !== "win32") return;
+  if (process.platform !== "win32" || isStoreBuild) return;
   try {
     const shortcutPath = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "WinTicker.lnk");
     const projectPath = path.resolve(__dirname, "..");
@@ -1862,7 +1874,8 @@ function createWindow(showOnReady = true) {
 }
 
 function applyLoginSetting() {
-  if (process.platform !== "win32") return;
+  // Store builds start through the package's windows.startupTask instead.
+  if (process.platform !== "win32" || isStoreBuild) return;
   app.setLoginItemSettings(buildLoginItemSettings({
     launchAtLogin: settings.launchAtLogin,
     executablePath: process.execPath,
@@ -1937,7 +1950,7 @@ async function setUpdatesPaused(paused) {
 
 function registerIpc() {
   ipcMain.handle("app:get-version", () => app.getVersion());
-  ipcMain.handle("app:check-for-updates", () => checkForUpdates(app.getVersion()));
+  ipcMain.handle("app:check-for-updates", () => (isStoreBuild ? { status: "store" } : checkForUpdates(app.getVersion())));
   ipcMain.handle("app:open-external", async (_event, rawUrl) => {
     const url = new URL(rawUrl);
     if (url.protocol !== "https:" || url.hostname !== "github.com") throw new Error("This link is not allowed.");

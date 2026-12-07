@@ -1,7 +1,7 @@
 {
   "name": "winticker",
   "productName": "WinTicker",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A genuine dot-matrix Windows taskbar ticker for live market quotes.",
   "author": "andreszs",
   "license": "MIT",
@@ -15,13 +15,16 @@
     "appbar:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-appbar.ps1",
     "shortcut:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcut.ps1",
     "deskband:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-deskband.ps1",
-    "deskband:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-deskband.ps1"
+    "deskband:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-deskband.ps1",
+    "store:assets": "node scripts/build-store-assets.cjs",
+    "store:build": "npm run icons:build --silent && npm run appbar:build --silent && npm run store:assets --silent && electron-builder --config electron-builder.config.cjs --win appx"
   },
   "devDependencies": {
-    "electron": "^45.0.0"
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0",
+    "sharp": "^0.35.5"
   },
   "dependencies": {
-    "opentype.js": "^2.0.0",
-    "sharp": "^0.35.5"
+    "opentype.js": "^2.0.0"
   }
 }

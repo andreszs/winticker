@@ -15,6 +15,6 @@ test("uses one Terminal Green SVG as the application icon source", () => {
 });
 
 test("uses the generated multiresolution ICO for the Windows taskbar", () => {
-  assert.match(mainSource, /native", "bin", "WinTicker\.ico"/);
+  assert.match(mainSource, /nativeBinPath\("WinTicker\.ico"\)/);
   assert.match(mainSource, /icon: windowIcon\(\)/);
 });
