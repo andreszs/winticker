@@ -124,42 +124,33 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .button.text:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
 .button:disabled { cursor: not-allowed; opacity: .5; }
 
-.watchlist { display: grid; gap: 7px; margin-bottom: 16px; }
-.stock-row { min-height: 54px; padding: 6px 10px 6px 4px; display: grid; grid-template-columns: 18px minmax(160px, 1fr) auto auto auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(120deg, var(--card-a), var(--card-b)); user-select: none; -webkit-user-select: none; }
+/* The watchlist is a plain table: one header row and one row per instrument. */
+.watchlist-table { --watchlist-columns: 22px minmax(84px, 110px) minmax(140px, 1fr) 76px 84px 70px minmax(90px, 180px) 108px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.watchlist-head, .stock-row { display: grid; grid-template-columns: var(--watchlist-columns); align-items: center; column-gap: 8px; padding: 0 8px 0 4px; }
+.watchlist-head { min-height: 30px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.watchlist { display: block; }
+.stock-row { min-height: 36px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); font-size: 12px; user-select: none; -webkit-user-select: none; }
+.stock-row:last-child { border-bottom: 0; }
+.stock-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.stock-row .cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.stock-row .cell-name small { font-size: 12px; color: var(--text); }
 .stock-row.alert-active { animation: alert-row-flash 1.3s step-end infinite; }
-.stock-row.quote-error { border-color: color-mix(in srgb, #f0a329 58%, var(--line)); }
-.stock-row.symbol-hidden .symbol-field, .stock-row.symbol-hidden .quote-preview span { opacity: .52; }
-.drag-handle { width: 18px; height: 48px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 5px; outline: none; background: transparent; color: var(--muted); opacity: 0; cursor: grab; transition: color .12s, opacity .12s, background-color .12s; }
+.stock-row.symbol-hidden :is(.cell-symbol, .cell-name, .cell-type, .cell-exchange, .cell-currency) { opacity: .5; }
+.drag-handle { width: 20px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 5px; outline: none; background: transparent; color: var(--muted); opacity: 0; cursor: grab; transition: color .12s, opacity .12s, background-color .12s; }
 .drag-handle:active { cursor: grabbing; }
-.grip-icon { width: 18px; height: 22px; }
+.drag-handle .grip-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; }
 .stock-row:hover .drag-handle { color: var(--muted); opacity: .72; }
 .stock-row:hover .drag-handle:hover, .drag-handle:focus-visible, .stock-row.dragging .drag-handle { color: var(--accent); opacity: 1; background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.drag-handle:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
-.stock-row.dragging { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); opacity: .62; box-shadow: 0 7px 20px color-mix(in srgb, var(--accent) 13%, transparent); }
-.symbol-field { min-width: 0; }
-.symbol-button { width: 100%; padding: 4px 6px; border: 0; border-radius: 7px; outline: none; color: var(--text); background: transparent; text-align: left; cursor: pointer; }
-.symbol-button:hover, .symbol-button:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.symbol-button span, .symbol-button strong, .symbol-button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.symbol-button > span:first-child { margin-bottom: 3px; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .9px; }
-.symbol-button .symbol-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.symbol-button strong { flex: none; font-size: 14px; }
-.symbol-button small { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 10px; font-weight: 500; }
-.quote-preview { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; text-align: right; }
-.market-slot { display: none; }
-.quote-lines { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; }
-.quote-lines strong, .quote-lines em, .quote-lines span { display: block; max-width: 100%; }
-.quote-lines strong { font-size: 13px; font-variant-numeric: tabular-nums; }
-.quote-lines em { margin-top: 3px; color: var(--muted); font-size: 10px; font-style: normal; }
-.quote-lines em:empty, .quote-lines span:empty { display: none; }
-.quote-preview span { margin-top: 5px; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.quote-preview .up { color: var(--mint); }
-.quote-preview .down { color: var(--danger); }
-.quote-preview .error { color: #c67a00; font-weight: 700; }
-[data-theme="dark"] .quote-preview .error { color: #ffbd5d; }
-.quote-preview .quote-error-link { padding: 0; border: 0; border-radius: 3px; background: transparent; cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; }
-.quote-preview .quote-error-link:hover, .quote-preview .quote-error-link:focus-visible { outline: none; color: color-mix(in srgb, #c67a00 72%, var(--text)); text-decoration-style: solid; }
-[data-theme="dark"] .quote-preview .quote-error-link:hover, [data-theme="dark"] .quote-preview .quote-error-link:focus-visible { color: #ffd28c; }
-.visibility-button, .alert-button, .remove-button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.stock-row.dragging { opacity: .55; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.symbol-button { max-width: 100%; padding: 3px 6px; margin-left: -6px; border: 0; border-radius: 6px; outline: none; color: var(--text); background: transparent; font-size: 12px; font-weight: 700; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.symbol-button:hover, .symbol-button:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cell-status span { font-size: 11px; }
+.cell-status .error { color: #c67a00; font-weight: 700; }
+[data-theme="dark"] .cell-status .error { color: #ffbd5d; }
+.cell-status .quote-error-link { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; outline: none; }
+.cell-status .quote-error-link:hover, .cell-status .quote-error-link:focus-visible { text-decoration-style: solid; }
+.cell-actions { display: flex; justify-content: flex-end; gap: 2px; overflow: visible !important; }
+.visibility-button, .alert-button, .remove-button { width: 32px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .visibility-button:hover, .visibility-button:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
 .visibility-button.hidden { color: color-mix(in srgb, var(--muted) 70%, transparent); }
 .visibility-button .eye-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -168,28 +159,12 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .alert-button.active { color: #d28b00; background: color-mix(in srgb, #f0b429 18%, transparent); }
 .alert-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .alert-button span { position: absolute; top: -3px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; display: grid; place-items: center; border: 2px solid var(--surface); border-radius: 9px; background: var(--accent); color: white; font-size: 8px; font-weight: 800; }
-.remove-button { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.remove-button { width: 32px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .remove-button:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .remove-button svg { width: 18px; height: 18px; }
 .remove-button .trash-icon { fill: currentColor; stroke: none; }
 
-/* Dot-matrix cards: the card's own HTML still lays out, takes clicks and focus,
-   but is invisible; a canvas behind it paints everything on the deskband grid.
-   Cards stay dark in both themes. */
-.card-matrix { display: none; }
-.watchlist.matrix-cards .stock-row { position: relative; overflow: hidden; border-color: #000; background: #07080a; box-shadow: inset 0 0 0 1px #1a1e24, 0 2px 8px rgba(5, 10, 20, .22); }
-.watchlist.matrix-cards .card-matrix { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
-.watchlist.matrix-cards .stock-row > :not(.card-matrix) { position: relative; z-index: 1; }
-.watchlist.matrix-cards .stock-row :is(button, span, strong, small, em) { color: transparent !important; background: transparent !important; text-decoration-color: transparent !important; box-shadow: none !important; }
-.watchlist.matrix-cards .stock-row svg, .watchlist.matrix-cards .alert-button > span { visibility: hidden; }
-.watchlist.matrix-cards .stock-row :is(.symbol-field, .quote-preview span) { opacity: 1; }
-.watchlist.matrix-cards .drag-handle { opacity: 1; }
-.watchlist.matrix-cards .stock-row :focus-visible { outline: 1px dotted #5ce1e6 !important; outline-offset: 1px; }
-.watchlist.matrix-cards .symbol-button :is(span, strong, small), .watchlist.matrix-cards .quote-lines > * { height: 14px; margin: 0 0 4px; line-height: 14px; font-size: 11px; letter-spacing: 0; }
-.watchlist.matrix-cards .symbol-button .symbol-line, .watchlist.matrix-cards .symbol-button .symbol-line > *, .watchlist.matrix-cards .quote-lines > :last-child { margin-bottom: 0; }
-.watchlist.matrix-cards .symbol-line { gap: 10px; }
-.watchlist.matrix-cards .market-slot { display: block; width: 22px; height: 18px; }
-.watchlist.matrix-cards .quote-lines { min-width: var(--mx-quote-width, 120px); align-items: stretch; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .modal.alert-modal { width: min(620px, 100%); max-height: calc(100vh - 50px); overflow-y: auto; }
 .alert-current { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
@@ -357,8 +332,8 @@ footer { width: 100%; min-height: 32px; flex: 0 0 32px; margin: 0; padding: 0; d
 @media (max-width: 760px) {
   .topbar { padding-left: 20px; padding-right: 20px; }
   main { padding-left: 20px; padding-right: 20px; }
-  .stock-row { grid-template-columns: 18px minmax(90px, 1fr) auto auto auto; }
-  .quote-preview { display: none; }
+  .watchlist-table { --watchlist-columns: 22px minmax(70px, 90px) minmax(100px, 1fr) 0 0 0 minmax(60px, 120px) 108px; }
+  .watchlist-head > :nth-child(n+4):nth-child(-n+6), .stock-row :is(.cell-type, .cell-exchange, .cell-currency) { visibility: hidden; }
   .alert-editor { grid-template-columns: 1fr; }
   .alert-editor p, .alert-editor .button.text { grid-column: 1; }
   .alert-item { align-items: flex-start; flex-direction: column; }

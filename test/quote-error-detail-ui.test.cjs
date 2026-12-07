@@ -17,5 +17,5 @@ test("provides a quote error details dialog with provider response fields", () =
 test("makes row failures keyboard-accessible and visually clickable", () => {
   assert.match(renderer, /setAttribute\("role", "button"\)/);
   assert.match(renderer, /\["Enter", " "\]/);
-  assert.match(css, /\.quote-preview \.quote-error-link/);
+  assert.match(css, /\.cell-status \.quote-error-link/);
 });

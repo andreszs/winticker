@@ -5,7 +5,6 @@ contextBridge.exposeInMainWorld("winTicker", {
   checkForUpdates: () => ipcRenderer.invoke("app:check-for-updates"),
   openExternal: (url) => ipcRenderer.invoke("app:open-external", url),
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
-  getMatrixAssets: () => ipcRenderer.invoke("matrix:assets"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   setSymbolVisibility: (symbol, visible) => ipcRenderer.invoke("symbols:set-visibility", symbol, visible),
   saveAlpacaCredentials: (credentials) => ipcRenderer.invoke("credentials:save-alpaca", credentials),

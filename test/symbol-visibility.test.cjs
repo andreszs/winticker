@@ -14,7 +14,7 @@ test("offers an accessible eye control without removing the watchlist row", () =
   assert.match(renderer, /class="visibility-button/);
   assert.match(renderer, /aria-pressed="\$\{String\(!hidden\)\}"/);
   assert.match(css, /\.stock-row\.symbol-hidden/);
-  assert.match(renderer, /Not queried · not shown/);
+  assert.match(renderer, /hidden \? "Hidden"/);
 });
 
 test("persists visibility through the isolated Electron bridge", () => {

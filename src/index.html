@@ -57,7 +57,19 @@
           Large Yahoo Finance watchlists refreshed every minute may be rate-limited. WinTicker limits concurrent requests and backs off automatically after a rejection.
         </div>
 
-        <section class="watchlist" id="watchlist" aria-label="Tracked instruments"></section>
+        <div class="watchlist-table" role="table" aria-label="Tracked instruments">
+          <div class="watchlist-head" role="row">
+            <span role="columnheader"><span class="visually-hidden">Reorder</span></span>
+            <span role="columnheader">Symbol</span>
+            <span role="columnheader">Name</span>
+            <span role="columnheader">Type</span>
+            <span role="columnheader">Exchange</span>
+            <span role="columnheader">Currency</span>
+            <span role="columnheader">Status</span>
+            <span role="columnheader"><span class="visually-hidden">Actions</span></span>
+          </div>
+          <div class="watchlist" id="watchlist" role="rowgroup"></div>
+        </div>
       </main>
 
       <footer>

@@ -147,10 +147,9 @@ function renderFailureCountdowns() {
   [...elements.watchlist.children].forEach((row) => {
     const failure = state.quoteFailures.get(row.dataset.symbol);
     if (!failure) return;
-    const detail = row.querySelector(".quote-preview span");
+    const detail = row.querySelector(".cell-status span");
     detail.textContent = failureDetail(failure);
     detail.title = failure.errorDetail || failure.error || failureLabel(failure);
-    scheduleMatrixPaint(row);
   });
 }
 
@@ -276,227 +275,25 @@ function closeSettings() {
 function currentSymbols() { return [...elements.watchlist.children].map((row) => row.dataset.symbol).filter(Boolean); }
 function removeIcon() { return `<svg class="trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12Zm2-10h8v10H8V9Zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5Z"/></svg>`; }
 function gripIcon() { return `<svg class="grip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h.01M16 6h.01M8 12h.01M16 12h.01M8 18h.01M16 18h.01" stroke-width="4.2"/></svg>`; }
-const MARKET_STATE_LABELS = Object.freeze({
-  REGULAR: "Market open",
-  PREPRE: "Pre-pre-market",
-  PRE: "Pre-market",
-  POST: "After-hours",
-  POSTPOST: "Post-post-market",
-  CLOSED: "Market closed",
-});
-// Dot-matrix watchlist cards. Each card keeps its HTML (buttons, focus, clicks,
-// drag) but renders it invisibly; a canvas behind it paints every marked
-// element as lit dots on the deskband's own grid: 2-device-pixel pitch,
-// 1-pixel dots, the same dim background dots and neighbour halo. The font
-// cells and pictograms come from the main process, so cards match the ticker.
-const matrix = { assets: null, pending: new Set(), frame: 0, observer: null };
-function matrixGlyph(character, tabular) {
-  const { glyphs, tabularDigits } = matrix.assets;
-  return (tabular && tabularDigits[character]) || glyphs[character] || glyphs["?"];
-}
-function matrixTextColumns(text, tabular = false) {
-  let columns = 0;
-  for (const character of String(text)) columns += matrixGlyph(character, tabular)[0];
-  return columns;
-}
-// Trims text that would overflow `available` columns and ends it with an ellipsis.
-function matrixFitText(text, available, tabular = false) {
-  if (matrixTextColumns(text, tabular) <= available) return text;
-  const ellipsis = matrix.assets.glyphs["…"] ? "…" : "...";
-  let fitted = String(text);
-  while (fitted && matrixTextColumns(fitted.trimEnd() + ellipsis, tabular) > available) fitted = fitted.slice(0, -1);
-  return fitted ? fitted.trimEnd() + ellipsis : "";
-}
-function matrixRoleColor(role) {
-  const palette = matrix.assets.palette;
-  return ({ label: palette.extended, symbol: palette.foreground, name: palette.neutral, price: palette.foreground, up: palette.up, down: palette.down, neutral: palette.neutral, error: palette.warning, muted: palette.matrix, alert: palette.alert })[role] || palette.foreground;
-}
-function matrixIconColor(element, row) {
-  const palette = matrix.assets.palette;
-  const active = element.matches(":hover, :focus-visible");
-  if (element.classList.contains("drag-handle")) return active || row.classList.contains("dragging") ? palette.foreground : row.matches(":hover") ? palette.neutral : palette.matrix;
-  if (element.classList.contains("alert-button")) return element.classList.contains("configured") || active ? palette.alert : palette.neutral;
-  if (element.classList.contains("remove-button")) return active ? palette.down : palette.neutral;
-  if (element.classList.contains("visibility-button")) return active ? palette.foreground : row.classList.contains("symbol-hidden") ? palette.matrix : palette.neutral;
-  return matrixRoleColor(element.dataset.mxRole);
-}
-function paintMatrixCard(row) {
-  const assets = matrix.assets;
-  const canvas = row.querySelector(":scope > .card-matrix");
-  if (!assets || !canvas || !row.isConnected) return;
-  const ratio = window.devicePixelRatio || 1;
-  const width = Math.round(row.clientWidth * ratio); const height = Math.round(row.clientHeight * ratio);
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width; canvas.height = height;
-    canvas.style.width = `${width / ratio}px`; canvas.style.height = `${height / ratio}px`;
-  }
-  const { pitch, dotSize, background, halo } = assets.grid;
-  const offset = Math.floor((pitch - dotSize + 1) / 2);
-  const columns = Math.floor(width / pitch); const rows = Math.floor(height / pitch);
-  const bounds = row.getBoundingClientRect();
-  const originX = bounds.left + row.clientLeft; const originY = bounds.top + row.clientTop;
-  const dimmed = row.classList.contains("symbol-hidden");
-  const dots = [];
-  const lit = (column, line, color, opacity = 1) => { if (column >= 0 && line >= 0 && column < columns && line < rows) dots.push([column, line, color, opacity]); };
-  const box = (element) => {
-    const rect = element.getBoundingClientRect();
-    return { left: (rect.left - originX) * ratio / pitch, right: (rect.right - originX) * ratio / pitch, middle: (rect.top + rect.height / 2 - originY) * ratio / pitch };
-  };
-  const drawText = (text, startColumn, line, color, opacity, tabular) => {
-    let column = startColumn;
-    for (const character of String(text)) {
-      const [advance, cells] = matrixGlyph(character, tabular);
-      for (let index = 0; index < cells.length; index += 2) lit(column + cells[index], line + cells[index + 1], color, opacity);
-      column += advance;
-    }
-  };
-  const drawPattern = (pattern, startColumn, line, colorFor, opacity) => {
-    pattern.forEach((patternRow, y) => [...patternRow].forEach((cell, x) => { const color = colorFor(cell); if (color) lit(startColumn + x, line + y, color, opacity); }));
-  };
-  for (const element of row.querySelectorAll("[data-mx], [data-mx-icon]")) {
-    if (!element.getClientRects().length) continue;
-    const area = box(element);
-    const opacity = dimmed && !element.classList.contains("visibility-button") ? 0.45 : 1;
-    const iconName = element.dataset.mxIcon;
-    if (iconName) {
-      const market = iconName.startsWith("market:") ? assets.marketPatterns[iconName.slice(7)] : null;
-      const pattern = market || assets.icons[iconName];
-      if (!pattern) continue;
-      const patternColumns = Math.max(...pattern.map((line) => line.length));
-      const badge = element.dataset.mxBadge || "";
-      const total = patternColumns + (badge ? 1 + matrixTextColumns(badge, true) : 0);
-      const start = Math.round((area.left + area.right) / 2 - total / 2);
-      const line = Math.round(area.middle - pattern.length / 2);
-      const color = matrixIconColor(element, row);
-      drawPattern(pattern, start, line, market ? (cell) => assets.marketColors[cell] : (cell) => (cell === "1" ? color : null), opacity);
-      if (badge) drawText(badge, start + patternColumns + 1, Math.round(area.middle - 3.5), color, opacity, true);
-      continue;
-    }
-    const raw = element.dataset.mxText ?? element.textContent;
-    if (!raw) continue;
-    const role = element.dataset.mx;
-    const active = element.matches(".quote-error-link:hover, .quote-error-link:focus-visible, .symbol-button:hover *, .symbol-button:focus-visible *");
-    const color = active && role !== "label" ? assets.palette.foreground : matrixRoleColor(role);
-    const tabular = role === "price" || ["up", "down", "neutral"].includes(role);
-    const prefix = element.dataset.mxPrefix ? assets.icons[element.dataset.mxPrefix] : null;
-    const prefixColumns = prefix ? Math.max(...prefix.map((line) => line.length)) + 2 : 0;
-    const available = Math.floor(area.right) - Math.ceil(area.left) - prefixColumns;
-    const text = matrixFitText(raw, available, tabular);
-    const textColumns = matrixTextColumns(text, tabular);
-    const line = Math.round(area.middle - 3.5);
-    const start = element.dataset.mxAlign === "right" ? Math.floor(area.right) - textColumns : Math.ceil(area.left) + prefixColumns;
-    if (prefix) drawPattern(prefix, start - prefixColumns, Math.round(area.middle - prefix.length / 2), (cell) => (cell === "1" ? color : null), opacity);
-    drawText(text, start, line, color, opacity, tabular);
-  }
-  const context = canvas.getContext("2d");
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.globalAlpha = 1;
-  context.clearRect(0, 0, width, height);
-  context.fillStyle = assets.palette.matrix;
-  context.globalAlpha = background;
-  for (let line = 0; line < rows; line += 1) for (let column = 0; column < columns; column += 1) context.fillRect(column * pitch + offset, line * pitch + offset, dotSize, dotSize);
-  for (const [column, line, color, opacity] of dots) {
-    context.fillStyle = color; context.globalAlpha = halo * opacity;
-    context.fillRect(column * pitch + offset - 1, line * pitch + offset - 1, dotSize + 2, dotSize + 2);
-  }
-  for (const [column, line, color, opacity] of dots) {
-    context.fillStyle = color; context.globalAlpha = opacity;
-    context.fillRect(column * pitch + offset, line * pitch + offset, dotSize, dotSize);
-  }
-  context.globalAlpha = 1;
-}
-function scheduleMatrixPaint(row) {
-  if (!matrix.assets) return;
-  if (row) matrix.pending.add(row); else [...elements.watchlist.children].forEach((item) => matrix.pending.add(item));
-  if (matrix.frame) return;
-  matrix.frame = requestAnimationFrame(() => {
-    matrix.frame = 0;
-    const rows = [...matrix.pending]; matrix.pending.clear();
-    rows.forEach(paintMatrixCard);
-  });
-}
-function watchMatrixCard(row) {
-  if (!matrix.observer) matrix.observer = new ResizeObserver((entries) => entries.forEach((entry) => scheduleMatrixPaint(entry.target)));
-  matrix.observer.observe(row);
-  const repaint = () => scheduleMatrixPaint(row);
-  for (const type of ["pointerover", "pointerout", "focusin", "focusout"]) row.addEventListener(type, repaint);
-}
-// The quote column is as wide as the widest price or change in the watchlist,
-// and each ticker symbol is as wide as its dots, so the company name follows
-// it on the same line.
-function layoutMatrixCards() {
-  if (!matrix.assets) return;
-  const ratio = window.devicePixelRatio || 1; const pitch = matrix.assets.grid.pitch;
-  for (const element of elements.watchlist.querySelectorAll('[data-mx="symbol"]')) {
-    element.style.width = `${Math.ceil((matrixTextColumns(element.textContent) * pitch) / ratio)}px`;
-  }
-  let widest = 0;
-  for (const element of elements.watchlist.querySelectorAll(".quote-lines [data-mx]")) {
-    if (element.dataset.mx === "error" || element.dataset.mx === "muted") continue;
-    const text = element.dataset.mxText ?? element.textContent;
-    const prefix = element.dataset.mxPrefix ? Math.max(...matrix.assets.icons[element.dataset.mxPrefix].map((line) => line.length)) + 2 : 0;
-    widest = Math.max(widest, matrixTextColumns(text, true) + prefix);
-  }
-  elements.watchlist.style.setProperty("--mx-quote-width", `${Math.ceil(((widest + 2) * pitch) / ratio)}px`);
-  scheduleMatrixPaint();
-}
-async function enableMatrixCards() {
-  if (typeof window.winTicker.getMatrixAssets !== "function") return;
-  try {
-    matrix.assets = await window.winTicker.getMatrixAssets();
-    elements.watchlist.classList.add("matrix-cards");
-    [...elements.watchlist.children].forEach((row) => fillQuotePreview(row));
-    layoutMatrixCards();
-  } catch (error) {
-    console.error("Dot-matrix cards are unavailable:", error);
-  }
-}
+// Fills the instrument cells of a watchlist row.
 function fillInstrumentLines(row) {
   const instrument = instrumentDetails(row.dataset.symbol);
-  const label = [instrument.typeLabel, instrument.exchange, instrument.currency].filter(Boolean).join(" · ") || "Instrument";
-  const button = row.querySelector(".symbol-button");
-  const labelLine = button.querySelector("span");
-  labelLine.textContent = label; labelLine.dataset.mxText = label.toUpperCase();
-  button.querySelector("small").textContent = instrument.name;
+  row.querySelector("small").textContent = instrument.name;
+  row.querySelector(".cell-name").title = instrument.name;
+  row.querySelector(".cell-type").textContent = instrument.typeLabel || "";
+  row.querySelector(".cell-exchange").textContent = instrument.exchange || "";
+  row.querySelector(".cell-currency").textContent = instrument.currency || "";
 }
-function quoteSummary(symbol, quote, failure, hidden) {
-  if (hidden) return `${symbol}: hidden from the ticker`;
-  if (failure) return `${symbol}: ${failure.error || "quote unavailable"}`;
-  if (!quote) return `${symbol}: waiting for quote`;
-  const market = MARKET_STATE_LABELS[String(quote.marketState || "").toUpperCase()];
-  return [`${symbol} ${priceText(quote)}`, percentText(quote), market].filter(Boolean).join(" · ");
-}
-// Fills a card's quote column; the same elements serve the dot-matrix and the plain HTML card.
-function fillQuotePreview(row) {
+// The status cell stays empty unless the symbol is hidden or its quote failed.
+function fillRowStatus(row) {
   const symbol = row.dataset.symbol;
   const hidden = (state.settings?.hiddenSymbols || []).includes(symbol);
-  const quote = hidden ? null : state.quotes.get(symbol) || null;
   const failure = hidden ? null : state.quoteFailures.get(symbol) || null;
-  const preview = row.querySelector(".quote-preview");
-  const alertActive = row.classList.contains("alert-active");
-  const marketState = String(quote?.marketState || "").toUpperCase();
-  const slot = preview.querySelector(".market-slot");
-  const icon = hidden ? "" : alertActive ? "bell" : failure ? "warning" : quote && matrix.assets?.marketPatterns[marketState] ? `market:${marketState}` : "";
-  if (icon) slot.dataset.mxIcon = icon; else delete slot.dataset.mxIcon;
-  slot.dataset.mxRole = alertActive ? "alert" : "error";
-  const price = preview.querySelector("strong"); const change = preview.querySelector("em"); const detail = preview.querySelector("span");
-  price.textContent = hidden ? "Hidden" : quote ? priceText(quote) : failure ? "Quote unavailable" : "Waiting for quote";
-  price.dataset.mxText = hidden ? "OFF" : quote ? priceText(quote) : failure ? (failure.errorStatus ? `ERR ${failure.errorStatus}` : "DATA ERR") : "- - -";
-  price.dataset.mx = hidden || (!quote && !failure) ? "muted" : !quote ? "error" : alertActive ? "alert" : "price";
-  const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "neutral";
-  const hasChange = Boolean(quote) && !failure && Number.isFinite(quote.changePercent);
-  change.textContent = hasChange ? percentText(quote) : "";
-  change.dataset.mxText = hasChange ? `${quote.changePercent >= 0 ? "+" : ""}${quote.changePercent.toFixed(2)}%` : "";
-  change.dataset.mx = direction;
-  if (hasChange) change.dataset.mxPrefix = direction; else delete change.dataset.mxPrefix;
-  change.className = direction === "neutral" ? "" : direction;
-  detail.textContent = hidden ? "Not queried · not shown" : failure ? failureDetail(failure) : "";
-  detail.dataset.mx = failure ? "error" : "muted";
+  const detail = row.querySelector(".cell-status span");
+  detail.textContent = hidden ? "Hidden" : failure ? failureDetail(failure) : "";
   detail.className = failure ? "error" : "";
   detail.title = hidden ? "Not queried or shown in the ticker" : failure?.errorDetail || failure?.error || "";
   bindQuoteErrorDetail(detail, symbol, failure);
-  preview.title = quoteSummary(symbol, quote, failure, hidden);
-  scheduleMatrixPaint(row);
 }
 function bellIcon() { return `<svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>`; }
 function eyeIcon(hidden) {
@@ -582,20 +379,23 @@ function createStockRow(symbol, index) {
   const activeAlert = !hidden && symbolAlerts.some((alert) => alert.status === "triggered");
   const row = document.createElement("div");
   row.className = `stock-row${hidden ? " symbol-hidden" : ""}${activeAlert ? " alert-active" : ""}${failure ? " quote-error" : ""}`; row.dataset.symbol = symbol;
+  row.setAttribute("role", "row");
   row.innerHTML = `
-    <canvas class="card-matrix" aria-hidden="true"></canvas>
-    <button class="drag-handle" type="button" draggable="true" data-mx-icon="grip" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}">${gripIcon()}</button>
-    <div class="symbol-field"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}"><span data-mx="label"></span><span class="symbol-line"><strong data-mx="symbol">${escapeHtml(symbol)}</strong><small data-mx="name"></small></span></button></div>
-    <div class="quote-preview"><i class="market-slot" aria-hidden="true"></i><div class="quote-lines"><strong data-mx-align="right"></strong><em data-mx-align="right"></em><span data-mx-align="right"></span></div></div>
-    <button class="visibility-button${hidden ? " hidden" : ""}" type="button" data-mx-icon="${hidden ? "eyeClosed" : "eye"}" title="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-pressed="${String(!hidden)}">${eyeIcon(hidden)}</button>
-    <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" data-mx-icon="bell"${symbolAlerts.length ? ` data-mx-badge="${symbolAlerts.length}"` : ""} title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
-    <button class="remove-button" type="button" data-mx-icon="trash" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button>`;
+    <span class="cell cell-grip" role="cell"><button class="drag-handle" type="button" draggable="true" title="Drag to reorder ${escapeHtml(symbol)}" aria-label="Move ${escapeHtml(symbol)}, position ${index + 1}">${gripIcon()}</button></span>
+    <span class="cell cell-symbol" role="cell"><button class="symbol-button" type="button" title="Change ${escapeHtml(symbol)}" aria-label="Change ${escapeHtml(symbol)}">${escapeHtml(symbol)}</button></span>
+    <span class="cell cell-name" role="cell"><small></small></span>
+    <span class="cell cell-type" role="cell"></span>
+    <span class="cell cell-exchange" role="cell"></span>
+    <span class="cell cell-currency" role="cell"></span>
+    <span class="cell cell-status" role="cell"><span></span></span>
+    <span class="cell cell-actions" role="cell"><button class="visibility-button${hidden ? " hidden" : ""}" type="button" title="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-pressed="${String(!hidden)}">${eyeIcon(hidden)}</button>
+    <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
+    <button class="remove-button" type="button" title="Remove ${escapeHtml(symbol)}" aria-label="Remove ${escapeHtml(symbol)}">${removeIcon()}</button></span>`;
   row.querySelector(".symbol-button").addEventListener("click", (event) => openInstrumentPicker(row, event.currentTarget));
   row.querySelector(".visibility-button").addEventListener("click", (event) => void toggleSymbolVisibility(row, event.currentTarget));
   row.querySelector(".alert-button").addEventListener("click", (event) => openAlertModal(symbol, event.currentTarget));
   fillInstrumentLines(row);
-  fillQuotePreview(row);
-  watchMatrixCard(row);
+  fillRowStatus(row);
   const handle = row.querySelector(".drag-handle");
   handle.addEventListener("dragstart", (event) => {
     draggedRow = row; dragStartOrder = currentSymbols().join("\0");
@@ -700,8 +500,6 @@ function refreshAlertDecorations() {
     button.classList.toggle("configured", symbolAlerts.length > 0);
     button.classList.toggle("active", active);
     button.innerHTML = `${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}`;
-    if (symbolAlerts.length) button.dataset.mxBadge = String(symbolAlerts.length); else delete button.dataset.mxBadge;
-    fillQuotePreview(row);
   });
 }
 
@@ -1166,10 +964,9 @@ function applySnapshot(snapshot, preserveForm = false) {
     fillInstrumentLines(row);
     row.classList.toggle("symbol-hidden", hidden);
     row.classList.toggle("quote-error", Boolean(failure));
-    fillQuotePreview(row);
+    fillRowStatus(row);
   });
   refreshAlertDecorations();
-  layoutMatrixCards();
   if (!elements.alertModal.hidden && state.alertEditor.symbol) {
     const quote = state.quotes.get(state.alertEditor.symbol);
     if (quote) elements.alertCurrent.textContent = `${priceText(quote)} · ${percentText(quote)}`;
@@ -1276,7 +1073,6 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 window.winTicker.onQuotesUpdated((snapshot) => applySnapshot(snapshot, true));
 window.winTicker.onStatusUpdated((status) => { state.refreshing = status.refreshing; state.lastUpdated = status.lastUpdated; state.nextRefreshAt = status.nextRefreshAt; renderStatus(status.errors || 0); });
 window.winTicker.onAlertsUpdated(applyAlertSnapshot);
-void enableMatrixCards();
 window.winTicker.bootstrap().then(applySnapshot).catch((error) => showToast(error.message || String(error), "error"));
 window.winTicker.getAppVersion().then((version) => {
   state.appVersion = version;

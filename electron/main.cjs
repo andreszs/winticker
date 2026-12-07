@@ -45,7 +45,7 @@ const {
 const { nextMarketRefreshAt } = require("../lib/market-schedule.cjs");
 const { metricGroups } = require("../lib/metric-sequence.cjs");
 const { classifyProviderFailure } = require("../lib/provider-errors.cjs");
-const { matrixAssets, buildGridBackgroundPng, buildTapeStripPng, renderAnimatedDeskBandPng } = require("../lib/winticker-renderer.cjs");
+const { buildGridBackgroundPng, buildTapeStripPng, renderAnimatedDeskBandPng } = require("../lib/winticker-renderer.cjs");
 const { DEFAULT_SETTINGS, normalizeSettings } = require("../lib/settings.cjs");
 const {
   consumeTransitionPreviewTick,
@@ -1912,7 +1912,6 @@ function registerIpc() {
     await shell.openExternal(url.toString());
   });
   ipcMain.handle("app:bootstrap", () => snapshot());
-  ipcMain.handle("matrix:assets", () => matrixAssets());
   ipcMain.handle("quotes:refresh", () => refreshQuotes({ force: true }));
   ipcMain.handle("instruments:search", (_event, query) => searchYahooInstruments(query));
   ipcMain.handle("credentials:save-alpaca", async (_event, input = {}) => {
