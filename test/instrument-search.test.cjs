@@ -16,7 +16,8 @@ test("normalizes supported Yahoo instruments and rejects unrelated result types"
     exchange: "NYSEArca",
     currency: "",
   });
-  assert.equal(normalizeInstrument({ symbol: "ES=F", quoteType: "FUTURE" }), null);
+  assert.equal(normalizeInstrument({ symbol: "ES=F", quoteType: "FUTURE" }).typeLabel, "Future");
+  assert.equal(normalizeInstrument({ symbol: "AAPL240621C00200000", quoteType: "OPTION" }), null);
   assert.equal(normalizeInstrument({ symbol: "^GSPC", shortName: "S&P 500", instrumentType: "INDEX" }).name, "S&P 500");
 });
 
@@ -32,12 +33,13 @@ test("searches Yahoo by name or symbol and returns unique supported results", as
           { symbol: "AAPL", shortname: "Duplicate", quoteType: "EQUITY", isYahooFinance: true },
           { symbol: "AAPU", longname: "Direxion Daily AAPL Bull 2X Shares", quoteType: "ETF", exchDisp: "NASDAQ", isYahooFinance: true },
           { symbol: "SAAPL=F", shortname: "Apple Futures", quoteType: "FUTURE", isYahooFinance: true },
+          { symbol: "AAPL240621C00200000", shortname: "Apple call", quoteType: "OPTION", isYahooFinance: true },
         ] }),
       };
     },
   });
   assert.match(requestedUrl, /q=apple/);
-  assert.deepEqual(items.map((item) => [item.symbol, item.type]), [["AAPL", "equity"], ["AAPU", "etf"]]);
+  assert.deepEqual(items.map((item) => [item.symbol, item.type]), [["AAPL", "equity"], ["AAPU", "etf"], ["SAAPL=F", "future"]]);
 });
 
 test("deduplicates a mixed popular list while preserving relevance order", () => {
@@ -57,4 +59,5 @@ test("infers useful market and type metadata while a full name is loading", () =
   assert.equal(inferInstrumentMetadata("^GSPC").typeLabel, "Index");
   assert.equal(inferInstrumentMetadata("EURUSD=X").typeLabel, "Currency");
   assert.equal(inferInstrumentMetadata("BTC-USD").typeLabel, "Crypto");
+  assert.equal(inferInstrumentMetadata("GC=F").typeLabel, "Future");
 });

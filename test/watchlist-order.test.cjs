@@ -15,10 +15,10 @@ test("offers explicit alphabetical sorting beside the add action", () => {
   assert.match(renderer, /elements\.watchlist\.replaceChildren\(\.\.\.rows\)/);
 });
 
-test("offers type-first sorting in stocks, ETFs, indices, currencies and crypto order", () => {
+test("offers type-first sorting in stocks, ETFs, indices, currencies, crypto and futures order", () => {
   assert.match(html, /id="sortByTypeButton"[^>]+title="Sort by instrument type, then alphabetically"/);
   assert.match(html, /Type \+ A–Z/);
-  assert.match(renderer, /INSTRUMENT_TYPE_ORDER = Object\.freeze\(\{ equity: 0, etf: 1, index: 2, currency: 3, cryptocurrency: 4 \}\)/);
+  assert.match(renderer, /INSTRUMENT_TYPE_ORDER = Object\.freeze\(\{ equity: 0, etf: 1, index: 2, currency: 3, cryptocurrency: 4, future: 5 \}\)/);
   assert.match(renderer, /leftRank - rightRank \|\| compareRowsAlphabetically/);
   assert.match(renderer, /sortByTypeButton\.addEventListener\("click"/);
 });

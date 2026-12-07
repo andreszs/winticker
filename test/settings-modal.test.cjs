@@ -113,7 +113,7 @@ test("matches the ADB Device Suite minimum window and main theme control", () =>
 test("provides a searchable, filtered Yahoo instrument picker", () => {
   assert.match(html, /id="instrumentModal"[^>]+hidden/);
   assert.match(html, /id="instrumentSearchInput"/);
-  for (const type of ["all", "equity", "etf", "index", "currency", "cryptocurrency"]) {
+  for (const type of ["all", "equity", "etf", "index", "currency", "cryptocurrency", "future"]) {
     assert.match(html, new RegExp(`data-type="${type}"`));
   }
   assert.match(renderer, /searchInstruments\(query\)/);

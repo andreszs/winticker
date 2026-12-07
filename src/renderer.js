@@ -316,6 +316,7 @@ function quoteType(quote) {
   if (type.includes("INDEX")) return { type: "index", typeLabel: "Index" };
   if (type.includes("CURRENCY")) return { type: "currency", typeLabel: "Currency" };
   if (type.includes("CRYPTO")) return { type: "cryptocurrency", typeLabel: "Crypto" };
+  if (type.includes("FUTURE")) return { type: "future", typeLabel: "Future" };
   return { type: "equity", typeLabel: "Stock" };
 }
 
@@ -335,7 +336,7 @@ function instrumentDetails(symbol) {
 
 function instrumentName(symbol) { return instrumentDetails(symbol).name; }
 
-const INSTRUMENT_TYPE_ORDER = Object.freeze({ equity: 0, etf: 1, index: 2, currency: 3, cryptocurrency: 4 });
+const INSTRUMENT_TYPE_ORDER = Object.freeze({ equity: 0, etf: 1, index: 2, currency: 3, cryptocurrency: 4, future: 5 });
 function compareSymbols(left, right) {
   return left.localeCompare(right, "en", { sensitivity: "base", numeric: true });
 }
