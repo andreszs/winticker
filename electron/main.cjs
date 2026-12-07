@@ -1002,6 +1002,7 @@ function send(channel, payload) {
 function snapshot() {
   return {
     settings,
+    defaultSymbols: [...DEFAULT_SETTINGS.symbols],
     appBarPlatform: appBarPlatform(),
     providerCredentials: providerCredentialSummary(),
     quotes: settings.symbols.map((symbol) => {
@@ -2104,6 +2105,8 @@ function registerIpc() {
     const refreshIntervalChanged = previous.refreshMinutes !== next.refreshMinutes;
     const holdChanged = previous.holdSeconds !== next.holdSeconds;
     settings = next;
+    // A reset to the default watchlist arrives without metadata for unknown symbols.
+    ensureInstrumentMetadata();
     if (routingChanged || symbolsChanged || visibilityChanged) stopProviderStreams();
     if (routingChanged) {
       clearProviderMarketStatus();
@@ -2163,6 +2166,7 @@ function registerIpc() {
     if (refreshRequired) await refreshQuotes({ force: true });
     else if (visibilityChanged) await refreshQuotes();
     if (visibilityChanged) startProviderStream();
+    if (symbolsChanged) void hydrateInstrumentMetadata();
     return snapshot();
   });
 }

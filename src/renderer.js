@@ -1,5 +1,5 @@
 const state = {
-  settings: null, appBarPlatform: {}, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), yahooFallbacks: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
+  settings: null, appBarPlatform: {}, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), yahooFallbacks: new Map(), alerts: [], instrumentMetadata: new Map(), defaultSymbols: [], lastUpdated: null, nextRefreshAt: null,
   refreshing: false, watchlistSaving: false, settingsSaving: false, appVersion: null, updateStatus: null,
   alertEditor: { symbol: null, editingId: null, returnFocus: null },
   quoteError: { symbol: null, returnFocus: null },
@@ -7,7 +7,7 @@ const state = {
 };
 
 const elements = {
-  watchlist: document.querySelector("#watchlist"), addSymbolButton: document.querySelector("#addSymbolButton"), sortSymbolsButton: document.querySelector("#sortSymbolsButton"), sortByTypeButton: document.querySelector("#sortByTypeButton"),
+  watchlist: document.querySelector("#watchlist"), addSymbolButton: document.querySelector("#addSymbolButton"), sortSymbolsButton: document.querySelector("#sortSymbolsButton"), sortByTypeButton: document.querySelector("#sortByTypeButton"), resetWatchlistButton: document.querySelector("#resetWatchlistButton"),
   instrumentModal: document.querySelector("#instrumentModal"), instrumentTitle: document.querySelector("#instrumentTitle"),
   instrumentCloseButton: document.querySelector("#instrumentCloseButton"), instrumentSearchInput: document.querySelector("#instrumentSearchInput"),
   instrumentFilters: document.querySelector("#instrumentFilters"), instrumentListTitle: document.querySelector("#instrumentListTitle"),
@@ -465,6 +465,7 @@ function updateAddAvailability() {
   const byType = [...rows].sort(compareRowsByType);
   elements.sortSymbolsButton.disabled = state.watchlistSaving || rows.length < 2 || rowsMatchOrder(rows, alphabetic);
   elements.sortByTypeButton.disabled = state.watchlistSaving || rows.length < 2 || rowsMatchOrder(rows, byType);
+  elements.resetWatchlistButton.disabled = state.watchlistSaving || !state.defaultSymbols.length || watchlistMatchesDefaults();
   updateRefreshWarnings();
 }
 function renderWatchlist() {
@@ -777,6 +778,30 @@ function setWatchlistBusy(busy) {
   updateAddAvailability();
 }
 
+function watchlistMatchesDefaults() {
+  return currentSymbols().join("\0") === state.defaultSymbols.join("\0") && !(state.settings?.hiddenSymbols || []).length;
+}
+
+async function resetWatchlistToDefaults() {
+  const symbols = [...state.defaultSymbols];
+  if (state.watchlistSaving || !symbols.length) return;
+  const lostAlerts = state.alerts.filter((alert) => !symbols.includes(alert.symbol)).length;
+  const alertWarning = lostAlerts ? ` ${lostAlerts} alert${lostAlerts === 1 ? "" : "s"} on removed instruments will be deleted.` : "";
+  if (!confirm(`Replace the watchlist with the ${symbols.length} default instruments?${alertWarning}`)) return;
+  setWatchlistBusy(true);
+  try {
+    // Only metadata that is already known is sent; the app infers the rest.
+    const instruments = symbols.filter((symbol) => state.instrumentMetadata.has(symbol)).map((symbol) => instrumentDetails(symbol));
+    applySnapshot(await window.winTicker.saveSettings({ ...settingsPayload(symbols), hiddenSymbols: [], instruments }));
+    showToast("The watchlist was reset to the default instruments.");
+  } catch (error) {
+    renderWatchlist();
+    showToast(`${error.message || String(error)} The last saved watchlist was restored.`, "error");
+  } finally {
+    setWatchlistBusy(false);
+  }
+}
+
 async function saveWatchlist() {
   if (state.watchlistSaving) return;
   const symbols = currentSymbols();
@@ -963,7 +988,7 @@ async function checkForUpdates() {
 }
 
 function applySnapshot(snapshot, preserveForm = false) {
-  state.settings = snapshot.settings; state.appBarPlatform = snapshot.appBarPlatform || {}; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
+  state.settings = snapshot.settings; state.defaultSymbols = Array.isArray(snapshot.defaultSymbols) ? snapshot.defaultSymbols : []; state.appBarPlatform = snapshot.appBarPlatform || {}; state.providerCredentials = snapshot.providerCredentials || {}; state.quotes = new Map(snapshot.quotes.filter((quote) => Number.isFinite(quote.price)).map((quote) => [quote.symbol, quote]));
   const persistedMetadata = new Map((snapshot.settings.instruments || []).map((item) => [item.symbol, item]));
   for (const [symbol, item] of state.instrumentMetadata) {
     if (snapshot.settings.symbols.includes(symbol) && !persistedMetadata.has(symbol)) persistedMetadata.set(symbol, item);
@@ -999,6 +1024,7 @@ elements.sortSymbolsButton.addEventListener("click", () => {
   sortWatchlist(compareRowsAlphabetically);
 });
 elements.sortByTypeButton.addEventListener("click", () => sortWatchlist(compareRowsByType));
+elements.resetWatchlistButton.addEventListener("click", () => void resetWatchlistToDefaults());
 elements.instrumentCloseButton.addEventListener("click", closeInstrumentPicker); elements.instrumentConfirmButton.addEventListener("click", confirmPickerSelection);
 elements.instrumentModal.addEventListener("mousedown", (event) => { if (event.target === elements.instrumentModal) closeInstrumentPicker(); });
 elements.instrumentSearchInput.addEventListener("input", () => {

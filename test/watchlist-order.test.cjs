@@ -15,6 +15,16 @@ test("offers explicit alphabetical sorting beside the add action", () => {
   assert.match(renderer, /elements\.watchlist\.replaceChildren\(\.\.\.rows\)/);
 });
 
+test("offers a confirmed reset to the default watchlist", () => {
+  const main = fs.readFileSync(path.join(root, "electron", "main.cjs"), "utf8");
+  assert.match(html, /id="resetWatchlistButton"[^>]*>[\s\S]*?Reset to defaults\s*<\/button>/);
+  assert.match(main, /defaultSymbols: \[\.\.\.DEFAULT_SETTINGS\.symbols\]/);
+  assert.match(renderer, /resetWatchlistButton\.addEventListener\("click"/);
+  assert.match(renderer, /confirm\(`Replace the watchlist with the \$\{symbols\.length\} default instruments\?/);
+  assert.match(renderer, /saveSettings\(\{ \.\.\.settingsPayload\(symbols\), hiddenSymbols: \[\], instruments \}\)/);
+  assert.match(renderer, /resetWatchlistButton\.disabled = state\.watchlistSaving \|\| !state\.defaultSymbols\.length \|\| watchlistMatchesDefaults\(\)/);
+});
+
 test("offers type-first sorting in stocks, ETFs, indices, currencies, crypto and futures order", () => {
   assert.match(html, /id="sortByTypeButton"[^>]+title="Sort by instrument type, then alphabetically"/);
   assert.match(html, /Type \+ A–Z/);

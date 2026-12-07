@@ -35,6 +35,7 @@ const sample = {
     { symbol: "GOOGL", price: 277.95, changePercent: 1.94, currency: "USD" },
   ],
   alerts: [],
+  defaultSymbols: ["^GSPC", "^IXIC", "^DJI", "AAPL", "NVDA", "MSFT", "AMZN", "BTC-USD", "ETH-USD", "EURUSD=X", "GC=F"],
   providerCredentials: {
     alpaca: { configured: false, keyHint: null, streamState: "disconnected" },
     finnhub: { configured: false, keyHint: null, streamState: "disconnected" },
