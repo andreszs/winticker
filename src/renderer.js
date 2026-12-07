@@ -1,5 +1,5 @@
 const state = {
-  settings: null, appBarPlatform: {}, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
+  settings: null, appBarPlatform: {}, providerCredentials: {}, quotes: new Map(), quoteFailures: new Map(), yahooFallbacks: new Map(), alerts: [], instrumentMetadata: new Map(), lastUpdated: null, nextRefreshAt: null,
   refreshing: false, watchlistSaving: false, settingsSaving: false, appVersion: null, updateStatus: null,
   alertEditor: { symbol: null, editingId: null, returnFocus: null },
   quoteError: { symbol: null, returnFocus: null },
@@ -289,10 +289,13 @@ function fillRowStatus(row) {
   const symbol = row.dataset.symbol;
   const hidden = (state.settings?.hiddenSymbols || []).includes(symbol);
   const failure = hidden ? null : state.quoteFailures.get(symbol) || null;
+  const fallback = hidden ? null : state.yahooFallbacks.get(symbol) || null;
   const detail = row.querySelector(".cell-status span");
-  detail.textContent = hidden ? "Hidden" : failure ? failureDetail(failure) : "";
-  detail.className = failure ? "error" : "";
-  detail.title = hidden ? "Not queried or shown in the ticker" : failure?.errorDetail || failure?.error || "";
+  detail.textContent = hidden ? "Hidden" : failure ? failureDetail(failure) : fallback ? "via Yahoo" : "";
+  detail.className = failure ? "error" : fallback ? "fallback" : "";
+  detail.title = hidden ? "Not queried or shown in the ticker"
+    : failure ? failure.errorDetail || failure.error || ""
+    : fallback ? `${fallback.reason || `Not available from ${providerName(fallback.provider, instrumentDetails(symbol).type === "cryptocurrency")}.`} Quotes come from Yahoo Finance instead.` : "";
   bindQuoteErrorDetail(detail, symbol, failure);
 }
 function bellIcon() { return `<svg class="bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>`; }
@@ -958,6 +961,7 @@ function applySnapshot(snapshot, preserveForm = false) {
   }
   state.instrumentMetadata = persistedMetadata;
   state.quoteFailures = new Map(snapshot.quotes.filter((quote) => quote.error).map((quote) => [quote.symbol, quote]));
+  state.yahooFallbacks = new Map(snapshot.quotes.filter((quote) => quote.fallbackFrom).map((quote) => [quote.symbol, { provider: quote.fallbackFrom, reason: quote.fallbackReason }]));
   state.alerts = Array.isArray(snapshot.alerts) ? snapshot.alerts : [];
   state.lastUpdated = snapshot.lastUpdated; state.nextRefreshAt = snapshot.nextRefreshAt; state.refreshing = snapshot.refreshing;
   const snapshotOrder = state.settings.symbols.join("\0");

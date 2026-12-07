@@ -27,7 +27,7 @@ test("filters hidden symbols out of refreshes, streams, status, alerts, and tick
   assert.match(main, /function visibleSymbols\(source = settings\)/);
   assert.match(main, /const dueSymbols = visibleSymbols\(\)\.filter/);
   assert.match(main, /function symbolsForProvider\(provider, crypto = null\)/);
-  assert.match(main, /visibleSymbols\(\)\.filter\(\(symbol\) => providerForSymbol\(symbol, settings\) === provider/);
+  assert.match(main, /visibleSymbols\(\)\.filter\(\(symbol\) => routedProvider\(symbol\) === provider/);
   assert.match(main, /return symbols\.flatMap/);
   assert.match(main, /const visible = new Set\(visibleSymbols\(\)\);\s*return alerts\.filter/s);
 });

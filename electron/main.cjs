@@ -69,7 +69,7 @@ const { checkForUpdates } = require("./update-service.cjs");
 const { nextCadenceAt, retryDelayMs } = require("../lib/retry-policy.cjs");
 const { editContextMenuTemplate } = require("../lib/edit-context-menu.cjs");
 const { failedMarketStatus } = require("../lib/provider-market-status.cjs");
-const { groupSymbolsByProvider, isCryptoSymbol, providerForSymbol } = require("../lib/provider-routing.cjs");
+const { isCryptoSymbol, providerForSymbol } = require("../lib/provider-routing.cjs");
 const { quotePriceChanged } = require("../lib/quote-pulse.cjs");
 
 const generatedWindowsIconPath = path.resolve(__dirname, "..", "native", "bin", "WinTicker.ico");
@@ -94,6 +94,10 @@ let alerts = [];
 const activeNotifications = new Map();
 let nextQuoteRefreshAt = new Map();
 const quoteFailureCounts = new Map();
+// Symbols the configured provider does not serve (or refuses), keyed by symbol:
+// { provider, reason }. They are quoted from Yahoo Finance instead until the
+// provider settings change or a manual refresh tests the provider again.
+const yahooFallbacks = new Map();
 let currentIndex = 0;
 let animationTimer = null;
 let refreshTimer = null;
@@ -189,8 +193,14 @@ function loadProviderCredentials(provider = settings.dataProvider) {
   return null;
 }
 
+// The provider a symbol is actually quoted from: the configured one, or Yahoo
+// Finance when that provider cannot serve it.
+function routedProvider(symbol) {
+  return yahooFallbacks.has(symbol) ? "yahoo" : providerForSymbol(symbol, settings);
+}
+
 function symbolsForProvider(provider, crypto = null) {
-  return visibleSymbols().filter((symbol) => providerForSymbol(symbol, settings) === provider
+  return visibleSymbols().filter((symbol) => routedProvider(symbol) === provider
     && (crypto === null || isCryptoSymbol(symbol, settings) === crypto));
 }
 
@@ -201,6 +211,7 @@ function usesProvider(provider) {
 function clearProviderQuotes(provider) {
   for (const symbol of settings.symbols) {
     if (providerForSymbol(symbol, settings) !== provider) continue;
+    yahooFallbacks.delete(symbol);
     quotes.delete(symbol);
     quoteErrors.delete(symbol);
     nextQuoteRefreshAt.delete(symbol);
@@ -992,7 +1003,9 @@ function snapshot() {
         retryAt: failure?.retryAt || null,
         failureCount: failure?.failureCount || 0,
         permanentError: failure?.permanent === true,
-        errorProvider: failure?.provider || providerForSymbol(symbol, settings),
+        errorProvider: failure?.provider || routedProvider(symbol),
+        fallbackFrom: yahooFallbacks.get(symbol)?.provider || null,
+        fallbackReason: yahooFallbacks.get(symbol)?.reason || null,
       };
     }),
     alerts,
@@ -1575,7 +1588,12 @@ async function fetchQuotesForProvider(provider, symbols, options = {}) {
 }
 
 async function fetchProviderQuotes(symbols, options = {}) {
-  const groups = groupSymbolsByProvider(symbols, settings);
+  const groups = new Map();
+  for (const symbol of symbols) {
+    const provider = routedProvider(symbol);
+    if (!groups.has(provider)) groups.set(provider, []);
+    groups.get(provider).push(symbol);
+  }
   const batches = await Promise.all([...groups].map(async ([provider, providerSymbols]) => {
     try {
       return await fetchQuotesForProvider(provider, providerSymbols, options);
@@ -1604,6 +1622,9 @@ async function refreshQuotes(options = {}) {
   if (settings.updatesPaused) return snapshot();
   if (refreshing) return snapshot();
   const force = options.force === true;
+  // A manual refresh asks the configured provider again for fallback symbols.
+  if (force) yahooFallbacks.clear();
+  let fellBackToYahoo = false;
   const now = Date.now();
   const dueSymbols = visibleSymbols().filter((symbol) => {
     const failure = quoteErrors.get(symbol);
@@ -1642,8 +1663,18 @@ async function refreshQuotes(options = {}) {
       } else {
         const failureCount = (quoteFailureCounts.get(result.symbol) || 0) + 1;
         quoteFailureCounts.set(result.symbol, failureCount);
-        const failedProvider = providerForSymbol(result.symbol, settings);
+        const failedProvider = routedProvider(result.symbol);
         const classified = classifyProviderFailure(failedProvider, result);
+        if (classified.permanent && failedProvider !== "yahoo") {
+          // The provider cannot serve this symbol: quote it from Yahoo instead,
+          // right after this refresh, rather than showing an error.
+          yahooFallbacks.set(result.symbol, { provider: failedProvider, reason: classified.message });
+          quoteErrors.delete(result.symbol);
+          quoteFailureCounts.delete(result.symbol);
+          nextQuoteRefreshAt.set(result.symbol, 0);
+          fellBackToYahoo = true;
+          continue;
+        }
         const retryAt = classified.permanent ? null : Date.now() + retryDelayMs({
           failureCount,
           refreshMinutes: settings.refreshMinutes,
@@ -1682,7 +1713,7 @@ async function refreshQuotes(options = {}) {
         status: error.status || null,
         retryAt,
         failureCount,
-        provider: providerForSymbol(symbol, settings),
+        provider: routedProvider(symbol),
       });
     }
   } finally {
@@ -1692,6 +1723,7 @@ async function refreshQuotes(options = {}) {
     send("quotes:updated", data);
     send("status:updated", { refreshing: false, lastUpdated, nextRefreshAt: nextAutomaticRefreshAt, errors: quoteErrors.size });
   }
+  if (fellBackToYahoo) setTimeout(() => void refreshQuotes(), 0);
   return snapshot();
 }
 
@@ -2062,6 +2094,7 @@ function registerIpc() {
     if (routingChanged || symbolsChanged || visibilityChanged) stopProviderStreams();
     if (routingChanged) {
       clearProviderMarketStatus();
+      yahooFallbacks.clear();
       quotes.clear();
       quoteErrors.clear();
       nextQuoteRefreshAt.clear();

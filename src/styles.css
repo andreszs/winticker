@@ -146,6 +146,8 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .symbol-button:hover, .symbol-button:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .cell-status span { font-size: 11px; }
 .cell-status .error { color: #c67a00; font-weight: 700; }
+.cell-status .fallback { padding: 2px 7px; border-radius: 999px; color: #6d28d9; background: color-mix(in srgb, #7c3aed 12%, transparent); font-weight: 700; cursor: help; }
+[data-theme="dark"] .cell-status .fallback { color: #c4b5fd; background: color-mix(in srgb, #8b5cf6 22%, transparent); }
 [data-theme="dark"] .cell-status .error { color: #ffbd5d; }
 .cell-status .quote-error-link { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; outline: none; }
 .cell-status .quote-error-link:hover, .cell-status .quote-error-link:focus-visible { text-decoration-style: solid; }
