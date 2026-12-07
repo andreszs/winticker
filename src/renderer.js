@@ -548,9 +548,15 @@ function openAlertModal(symbol, returnFocus) {
   state.alertEditor.symbol = symbol; state.alertEditor.returnFocus = returnFocus;
   const quote = state.quotes.get(symbol);
   elements.alertTitle.textContent = `${symbol} alerts`;
-  elements.alertCurrent.textContent = `${priceText(quote)} · ${percentText(quote)}`;
+  renderAlertQuote(quote);
   elements.alertModal.hidden = false;
   resetAlertEditor(); renderAlertList(); elements.alertType.focus();
+}
+
+// The alert dialog shows the live quote, so thresholds can be set against it.
+function renderAlertQuote(quote) {
+  const direction = quote?.changePercent > 0 ? "up" : quote?.changePercent < 0 ? "down" : "";
+  elements.alertCurrent.innerHTML = `<span>Current price</span><strong>${escapeHtml(priceText(quote))}</strong><em class="${direction}">${escapeHtml(percentText(quote))}</em>`;
 }
 
 function closeAlertModal() {
@@ -969,7 +975,7 @@ function applySnapshot(snapshot, preserveForm = false) {
   refreshAlertDecorations();
   if (!elements.alertModal.hidden && state.alertEditor.symbol) {
     const quote = state.quotes.get(state.alertEditor.symbol);
-    if (quote) elements.alertCurrent.textContent = `${priceText(quote)} · ${percentText(quote)}`;
+    if (quote) renderAlertQuote(quote);
     renderAlertList();
   }
   renderStatus(snapshot.quotes.filter((quote) => quote.error).length);
