@@ -1,12 +1,11 @@
 // electron-builder configuration for the Microsoft Store (MSIX/AppX) build.
 //
 // The Store identity comes from Partner Center → Product management → Product
-// identity. Override it with WINTICKER_STORE_* environment variables to build a
-// locally installable package under a different identity.
+// identity. WINTICKER_STORE_* environment variables can override it.
 const store = {
-  identityName: process.env.WINTICKER_STORE_IDENTITY_NAME || "WinTicker.Dev",
-  publisher: process.env.WINTICKER_STORE_PUBLISHER || "CN=WinTicker Dev",
-  publisherDisplayName: process.env.WINTICKER_STORE_PUBLISHER_DISPLAY_NAME || "andreszs",
+  identityName: process.env.WINTICKER_STORE_IDENTITY_NAME || "54658Argim.net.WinTicker",
+  publisher: process.env.WINTICKER_STORE_PUBLISHER || "CN=58D9E03E-1268-4BEF-AD21-E1176E96955F",
+  publisherDisplayName: process.env.WINTICKER_STORE_PUBLISHER_DISPLAY_NAME || "Argim.net",
 };
 
 module.exports = {
