@@ -68,6 +68,11 @@ namespace WinTicker.Native
         private const int ABN_FULLSCREENAPP = 0x00000002;
         private const int WM_DISPLAYCHANGE = 0x007E;
         private const int WM_DPICHANGED = 0x02E0;
+        private const int WM_SIZE = 0x0005;
+        private const int WM_SYSCOMMAND = 0x0112;
+        private const int SIZE_MINIMIZED = 1;
+        private const int SC_MINIMIZE = 0xF020;
+        private const int SW_SHOWNOACTIVATE = 4;
         private const int SWP_NOSIZE = 0x0001;
         private const int SWP_NOMOVE = 0x0002;
         private const int SWP_NOACTIVATE = 0x0010;
@@ -92,6 +97,10 @@ namespace WinTicker.Native
             Text = title;
             Name = "WinTickerAppBar";
             FormBorderStyle = FormBorderStyle.None;
+            // An AppBar reserves screen space and has no taskbar button, so
+            // "Show desktop" or Win+M must not minimize it out of reach.
+            MinimizeBox = false;
+            MaximizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
@@ -156,6 +165,11 @@ namespace WinTicker.Native
 
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == WM_SYSCOMMAND && (message.WParam.ToInt64() & 0xFFF0) == SC_MINIMIZE) return;
+            if (message.Msg == WM_SIZE && message.WParam.ToInt64() == SIZE_MINIMIZED && !closing)
+            {
+                BeginInvoke((MethodInvoker)delegate { if (!closing) AppBarNative.ShowWindow(Handle, SW_SHOWNOACTIVATE); });
+            }
             if ((uint)message.Msg == callbackMessage)
             {
                 int notification = message.WParam.ToInt32();
@@ -331,6 +345,8 @@ namespace WinTicker.Native
         internal static extern IntPtr FindWindow(string className, string windowName);
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool ShowWindow(IntPtr window, int command);
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
         [DllImport("user32.dll")]
