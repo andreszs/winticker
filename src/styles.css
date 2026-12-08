@@ -125,7 +125,7 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .button:disabled { cursor: not-allowed; opacity: .5; }
 
 /* The watchlist is a plain table: one header row and one row per instrument. */
-.watchlist-table { --watchlist-columns: 22px minmax(84px, 110px) minmax(140px, 1fr) 76px 84px 70px minmax(90px, 180px) 108px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.watchlist-table { --watchlist-columns: 22px minmax(84px, 110px) minmax(140px, 1fr) 62px 80px 96px 58px minmax(80px, 150px) 108px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
 .watchlist-head, .stock-row { display: grid; grid-template-columns: var(--watchlist-columns); align-items: center; column-gap: 8px; padding: 0 8px 0 4px; }
 .watchlist-head { min-height: 30px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .watchlist { display: block; }
@@ -134,8 +134,14 @@ main { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-x: hid
 .stock-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .stock-row .cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .stock-row .cell-name small { font-size: 12px; color: var(--text); }
+.watchlist-head .numeric, .stock-row :is(.cell-price, .cell-change) { text-align: right; font-variant-numeric: tabular-nums; }
+.stock-row .cell-price strong { color: var(--text); font-weight: 600; }
+.stock-row .cell-price small { margin-left: 4px; font-size: 10px; }
+.stock-row .cell-change { font-weight: 600; }
+.stock-row .cell-change.up { color: var(--mint); }
+.stock-row .cell-change.down { color: var(--danger); }
 .stock-row.alert-active { animation: alert-row-flash 1.3s step-end infinite; }
-.stock-row.symbol-hidden :is(.cell-symbol, .cell-name, .cell-type, .cell-exchange, .cell-currency) { opacity: .5; }
+.stock-row.symbol-hidden :is(.cell-symbol, .cell-name, .cell-type, .cell-exchange, .cell-price, .cell-change) { opacity: .5; }
 .drag-handle { width: 20px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 5px; outline: none; background: transparent; color: var(--muted); opacity: 0; cursor: grab; transition: color .12s, opacity .12s, background-color .12s; }
 .drag-handle:active { cursor: grabbing; }
 .drag-handle .grip-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; }
@@ -339,8 +345,8 @@ footer { width: 100%; min-height: 32px; flex: 0 0 32px; margin: 0; padding: 0; d
 @media (max-width: 760px) {
   .topbar { padding-left: 20px; padding-right: 20px; }
   main { padding-left: 20px; padding-right: 20px; }
-  .watchlist-table { --watchlist-columns: 22px minmax(70px, 90px) minmax(100px, 1fr) 0 0 0 minmax(60px, 120px) 108px; }
-  .watchlist-head > :nth-child(n+4):nth-child(-n+6), .stock-row :is(.cell-type, .cell-exchange, .cell-currency) { visibility: hidden; }
+  .watchlist-table { --watchlist-columns: 22px minmax(70px, 90px) minmax(100px, 1fr) 0 0 86px 54px minmax(60px, 120px) 108px; }
+  .watchlist-head > :nth-child(n+4):nth-child(-n+5), .stock-row :is(.cell-type, .cell-exchange) { visibility: hidden; }
   .alert-editor { grid-template-columns: 1fr; }
   .alert-editor p, .alert-editor .button.text { grid-column: 1; }
   .alert-item { align-items: flex-start; flex-direction: column; }

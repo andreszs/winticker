@@ -288,7 +288,27 @@ function fillInstrumentLines(row) {
   row.querySelector(".cell-name").title = instrument.name;
   row.querySelector(".cell-type").textContent = instrument.typeLabel || "";
   row.querySelector(".cell-exchange").textContent = instrument.exchange || "";
-  row.querySelector(".cell-currency").textContent = instrument.currency || "";
+}
+// Fills the price and change cells; hidden or unquoted symbols show a dash.
+function fillRowQuote(row) {
+  const symbol = row.dataset.symbol;
+  const hidden = (state.settings?.hiddenSymbols || []).includes(symbol);
+  const quote = hidden ? null : state.quotes.get(symbol) || null;
+  const price = row.querySelector(".cell-price"); const change = row.querySelector(".cell-change");
+  if (!quote) {
+    price.textContent = "—"; price.title = hidden ? "Not queried while hidden" : "Waiting for quote";
+    change.textContent = "—"; change.className = "cell cell-change"; change.title = "";
+    return;
+  }
+  const currency = quote.currency || instrumentDetails(symbol).currency || "";
+  const fine = quote.price < 1 || instrumentDetails(symbol).type === "currency";
+  const amount = quote.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: fine ? 4 : 2 });
+  price.innerHTML = `<strong>${escapeHtml(amount)}</strong>${currency ? `<small>${escapeHtml(currency)}</small>` : ""}`;
+  price.title = `${amount} ${currency}`.trim();
+  const percent = quote.changePercent;
+  change.textContent = Number.isFinite(percent) ? `${percent >= 0 ? "+" : ""}${percent.toFixed(2)}%` : "—";
+  change.className = `cell cell-change${percent > 0 ? " up" : percent < 0 ? " down" : ""}`;
+  change.title = Number.isFinite(percent) ? percentText(quote) : "";
 }
 // The status cell stays empty unless the symbol is hidden or its quote failed.
 function fillRowStatus(row) {
@@ -396,7 +416,8 @@ function createStockRow(symbol, index) {
     <span class="cell cell-name" role="cell"><small></small></span>
     <span class="cell cell-type" role="cell"></span>
     <span class="cell cell-exchange" role="cell"></span>
-    <span class="cell cell-currency" role="cell"></span>
+    <span class="cell cell-price" role="cell"></span>
+    <span class="cell cell-change" role="cell"></span>
     <span class="cell cell-status" role="cell"><span></span></span>
     <span class="cell cell-actions" role="cell"><button class="visibility-button${hidden ? " hidden" : ""}" type="button" title="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(symbol)} in the ticker" aria-pressed="${String(!hidden)}">${eyeIcon(hidden)}</button>
     <button class="alert-button${symbolAlerts.length ? " configured" : ""}${activeAlert ? " active" : ""}" type="button" title="Price alerts for ${escapeHtml(symbol)}" aria-label="Manage price alerts for ${escapeHtml(symbol)}">${bellIcon()}${symbolAlerts.length ? `<span>${symbolAlerts.length}</span>` : ""}</button>
@@ -405,6 +426,7 @@ function createStockRow(symbol, index) {
   row.querySelector(".visibility-button").addEventListener("click", (event) => void toggleSymbolVisibility(row, event.currentTarget));
   row.querySelector(".alert-button").addEventListener("click", (event) => openAlertModal(symbol, event.currentTarget));
   fillInstrumentLines(row);
+  fillRowQuote(row);
   fillRowStatus(row);
   const handle = row.querySelector(".drag-handle");
   handle.addEventListener("dragstart", (event) => {
@@ -1006,6 +1028,7 @@ function applySnapshot(snapshot, preserveForm = false) {
     const hidden = (state.settings.hiddenSymbols || []).includes(symbol);
     const failure = hidden ? null : state.quoteFailures.get(symbol);
     fillInstrumentLines(row);
+    fillRowQuote(row);
     row.classList.toggle("symbol-hidden", hidden);
     row.classList.toggle("quote-error", Boolean(failure));
     fillRowStatus(row);

@@ -31,10 +31,15 @@ test("keeps permanent provider errors visible without an automatic retry countdo
   assert.match(renderer, /if \(failure\.permanentError\) return failureLabel\(failure\)/);
 });
 
-test("shows instrument type, market, currency, and name in every watchlist row", () => {
+test("shows instrument type, market, name, price and change in every watchlist row", () => {
   assert.match(renderer, /"\.cell-type"\)\.textContent = instrument\.typeLabel/);
   assert.match(renderer, /"\.cell-exchange"\)\.textContent = instrument\.exchange/);
-  assert.match(renderer, /"\.cell-currency"\)\.textContent = instrument\.currency/);
+  const html = fs.readFileSync(path.join(root, "src", "index.html"), "utf8");
+  assert.doesNotMatch(renderer, /cell-currency/);
+  assert.match(html, /<span class="numeric" role="columnheader">Price<\/span>\s*<span class="numeric" role="columnheader">Change<\/span>/);
+  assert.match(renderer, /<span class="cell cell-price" role="cell"><\/span>\s*<span class="cell cell-change" role="cell"><\/span>/);
+  assert.match(renderer, /fillInstrumentLines\(row\);\s*fillRowQuote\(row\);\s*row\.classList\.toggle\("symbol-hidden", hidden\)/);
+  assert.match(renderer, /change\.className = `cell cell-change\$\{percent > 0 \? " up" : percent < 0 \? " down" : ""\}`/);
   assert.match(renderer, /querySelector\("small"\)\.textContent = instrument\.name/);
   assert.match(renderer, /const instruments = symbols\.map\(\(symbol\) => instrumentDetails\(symbol\)\)/);
 });
