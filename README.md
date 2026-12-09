@@ -50,6 +50,18 @@ The stable native host publishes its exact client width, height, DPI and taskbar
 
 The bundled Matrix Sans Screen and Matrix Sans Print font files are distributed under the SIL Open Font License 1.1; its text is included at `assets/fonts/OFL-MatrixSans.txt`.
 
+## Install
+
+Download `WinTicker-Setup-<version>.exe` from the [latest release](https://github.com/andreszs/winticker/releases/latest) and run it. It installs for the current user, without administrator rights. On Windows 10 it adds the WinTicker toolbar to the taskbar, and Windows asks once to confirm it; on Windows 11, which no longer supports taskbar toolbars, WinTicker uses the top AppBar instead. The installer is not code-signed, so SmartScreen may ask for confirmation (**More info › Run anyway**). Uninstall it from Settings › Apps. WinTicker is also available from the Microsoft Store, which always uses the AppBar.
+
+## Desktop installer build
+
+```powershell
+npm run installer:build
+```
+
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`). It compiles the native helpers, packages the app with `electron-builder.desktop.config.cjs` into `dist\desktop\win-unpacked`, and compiles `installer\WinTicker.iss` into `dist\installer\WinTicker-Setup-<version>.exe`. Each version installs its own DeskBand assembly, because Explorer keeps a loaded one locked until it restarts.
+
 ## Microsoft Store build
 
 ```powershell
