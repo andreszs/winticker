@@ -17,7 +17,8 @@
     "deskband:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-deskband.ps1",
     "deskband:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-deskband.ps1",
     "store:assets": "node scripts/build-store-assets.cjs",
-    "store:build": "npm run icons:build --silent && npm run appbar:build --silent && npm run store:assets --silent && electron-builder --config electron-builder.config.cjs --win appx"
+    "store:build": "npm run icons:build --silent && npm run appbar:build --silent && npm run store:assets --silent && electron-builder --config electron-builder.config.cjs --win appx",
+    "installer:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1"
   },
   "devDependencies": {
     "electron": "^45.0.0",

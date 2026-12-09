@@ -31,7 +31,7 @@ namespace WinTicker.Native
         {
             if (args.Length < 1)
             {
-                Console.Error.WriteLine("Usage: DeskBandInstaller install|register|uninstall|show|show-wait|hide|status [dll] [electron] [project]");
+                Console.Error.WriteLine("Usage: DeskBandInstaller install|register|uninstall|show|show-wait|hide|status [dll] [executable] [project]");
                 return 2;
             }
 
@@ -40,9 +40,9 @@ namespace WinTicker.Native
                 string action = args[0].ToLowerInvariant();
                 if (action == "install")
                 {
-                    if (args.Length < 4) throw new ArgumentException("Install requires DLL, Electron executable and project paths.");
+                    if (args.Length < 3) throw new ArgumentException("Install requires the DLL and executable paths, plus the project path for an unpackaged Electron app.");
                     int existingVisibility = IsShown();
-                    Register(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), Path.GetFullPath(args[3]));
+                    Register(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), ProjectArgument(args));
                     NotifyRegistrationChanged();
                     if (existingVisibility == 0)
                     {
@@ -55,8 +55,8 @@ namespace WinTicker.Native
                 }
                 if (action == "register")
                 {
-                    if (args.Length < 4) throw new ArgumentException("Register requires DLL, Electron executable and project paths.");
-                    Register(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), Path.GetFullPath(args[3]));
+                    if (args.Length < 3) throw new ArgumentException("Register requires the DLL and executable paths, plus the project path for an unpackaged Electron app.");
+                    Register(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), ProjectArgument(args));
                     NotifyRegistrationChanged();
                     Console.WriteLine("WinTicker DeskBand registered without changing visibility.");
                     return 0;
@@ -87,10 +87,17 @@ namespace WinTicker.Native
             }
         }
 
+        // A packaged WinTicker.exe starts the app by itself; only the development
+        // electron.exe needs the project folder as its first argument.
+        private static string ProjectArgument(string[] args)
+        {
+            return args.Length >= 4 && !String.IsNullOrWhiteSpace(args[3]) ? Path.GetFullPath(args[3]) : null;
+        }
+
         private static void Register(string dllPath, string electronPath, string projectPath)
         {
             if (!File.Exists(dllPath)) throw new FileNotFoundException("DeskBand DLL not found.", dllPath);
-            if (!File.Exists(electronPath)) throw new FileNotFoundException("Electron executable not found.", electronPath);
+            if (!File.Exists(electronPath)) throw new FileNotFoundException("WinTicker executable not found.", electronPath);
 
             string clsidPath = @"Software\Classes\CLSID\" + BandClsid;
             using (RegistryKey clsid = Registry.CurrentUser.CreateSubKey(clsidPath))
@@ -117,7 +124,8 @@ namespace WinTicker.Native
         private static void WriteAppValues(RegistryKey key, string electronPath, string projectPath, string dllPath)
         {
             key.SetValue("ElectronPath", electronPath);
-            key.SetValue("ProjectPath", projectPath);
+            if (projectPath == null) key.DeleteValue("ProjectPath", false);
+            else key.SetValue("ProjectPath", projectPath);
             key.SetValue("DeskBandDll", dllPath);
         }
 
