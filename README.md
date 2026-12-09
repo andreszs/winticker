@@ -2,6 +2,34 @@
 
 WinTicker is a Windows 10 DeskBand that presents live market quotes. It starts with a mixed watchlist—the S&P 500 (`^GSPC`), Nasdaq Composite (`^IXIC`) and Dow Jones (`^DJI`) indices, AAPL, NVDA, MSFT and AMZN, Bitcoin and Ether (`BTC-USD`, `ETH-USD`), EUR/USD (`EURUSD=X`) and gold futures (`GC=F`)—so the ticker keeps moving when US exchanges are closed, and can route traditional instruments and cryptocurrencies through different providers. Yahoo Finance, Alpaca and Finnhub are available for traditional instruments; Binance, Alpaca and Yahoo Finance are available for crypto. Electron provides the settings window, quote producer and reloadable visual renderer. A minimal native x64 DeskBand only hosts the generated frame inside the taskbar.
 
+## Screenshots
+
+The watchlist shows each instrument with its live price and daily change:
+
+![WinTicker watchlist with live prices and daily change](docs/screenshots/watchlist.png)
+
+Settings are grouped into five sections.
+
+**Data & providers** — independent sources for traditional instruments and cryptocurrencies:
+
+![Data & providers settings](docs/screenshots/settings-data-providers.png)
+
+**Ticker & placement** — where the ticker lives and how quotes move:
+
+![Ticker & placement settings](docs/screenshots/settings-ticker-placement.png)
+
+**Content** — the values each quote shows on the ticker:
+
+![Content settings](docs/screenshots/settings-content.png)
+
+**Appearance** — theme, transition, speed and scroll direction:
+
+![Appearance settings](docs/screenshots/settings-appearance.png)
+
+**Behavior & startup** — launch with Windows, pause on hover and update pulse:
+
+![Behavior & startup settings](docs/screenshots/settings-behavior-startup.png)
+
 ## Run locally
 
 ```powershell
