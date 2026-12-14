@@ -7,7 +7,9 @@
 ;   OutputDir    where WinTicker-Setup-<version>.exe is written
 ;
 ; WinTicker installs per user, without administrator rights: the DeskBand is a
-; per-user shell extension registered under HKCU. On Windows 10 the installer
+; per-user shell extension registered under HKCU. With UAC turned off, Setup runs
+; with the full administrator token and the registrar uses HKLM instead, because
+; an elevated Explorer ignores per-user COM registrations. On Windows 10 the installer
 ; registers and shows the band; Windows 11 removed DeskBands, so there the app
 ; uses its top-of-screen AppBar instead.
 

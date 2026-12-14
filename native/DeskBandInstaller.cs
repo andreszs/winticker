@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Threading;
 using Microsoft.Win32;
 
@@ -26,6 +27,8 @@ namespace WinTicker.Native
         private const string AssemblyVersion = "3.2.5.0";
         private const string ClassName = "WinTicker.Native.WinTickerDeskBand";
         private const string RuntimeVersion = "v4.0.30319";
+        private const string ClsidKeyPath = @"Software\Classes\CLSID\" + BandClsid;
+        private const string ApprovedKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved";
 
         public static int Main(string[] args)
         {
@@ -99,8 +102,9 @@ namespace WinTicker.Native
             if (!File.Exists(dllPath)) throw new FileNotFoundException("DeskBand DLL not found.", dllPath);
             if (!File.Exists(electronPath)) throw new FileNotFoundException("WinTicker executable not found.", electronPath);
 
-            string clsidPath = @"Software\Classes\CLSID\" + BandClsid;
-            using (RegistryKey clsid = Registry.CurrentUser.CreateSubKey(clsidPath))
+            bool machineWide = IsElevated();
+            RegistryKey hive = machineWide ? Registry.LocalMachine : Registry.CurrentUser;
+            using (RegistryKey clsid = hive.CreateSubKey(ClsidKeyPath))
             {
                 clsid.SetValue(null, "WinTicker");
                 using (RegistryKey server = clsid.CreateSubKey("InprocServer32"))
@@ -111,8 +115,15 @@ namespace WinTicker.Native
                 using (RegistryKey category = clsid.CreateSubKey(@"Implemented Categories\" + CategoryClsid)) { }
             }
 
-            using (RegistryKey approved = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved"))
+            using (RegistryKey approved = hive.CreateSubKey(ApprovedKeyPath))
                 approved.SetValue(BandClsid, "WinTicker");
+            // A per-user registration from an earlier install would shadow the
+            // machine-wide one in non-elevated processes with stale values.
+            if (machineWide) RemoveRegistration(Registry.CurrentUser);
+            Console.WriteLine(machineWide
+                ? "DeskBand class registered for all users (HKLM), because this process is elevated."
+                : "DeskBand class registered for the current user (HKCU).");
+            // The band reads these per-user settings from the user's own hive.
             using (RegistryKey app = Registry.CurrentUser.CreateSubKey(@"Software\WinTicker"))
                 WriteAppValues(app, electronPath, projectPath, dllPath);
             // Compatibility alias for the already loaded 2.x DeskBand during the in-place rename.
@@ -141,10 +152,35 @@ namespace WinTicker.Native
 
         private static void Unregister()
         {
-            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\CLSID\" + BandClsid, false);
+            RemoveRegistration(Registry.CurrentUser);
+            if (IsElevated()) RemoveRegistration(Registry.LocalMachine);
+            else if (IsRegistered(Registry.LocalMachine))
+                Console.Error.WriteLine("A machine-wide (HKLM) registration remains; run uninstall from an elevated prompt to remove it.");
             Registry.CurrentUser.DeleteSubKeyTree(@"Software\WinTicker", false);
             Registry.CurrentUser.DeleteSubKeyTree(@"Software\TickerPin", false);
-            using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved", true))
+        }
+
+        // COM ignores per-user (HKCU) class registrations in any process above
+        // medium integrity. With User Account Control turned off, Explorer runs
+        // elevated for an administrator, so a per-user DeskBand is still listed
+        // under Toolbars but never loads (activation fails with 0x80070002). An
+        // elevated registrar is the sign of that case, so it registers the band
+        // for all users under HKLM, which elevated and standard Explorer both read.
+        private static bool IsElevated()
+        {
+            using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+
+        private static bool IsRegistered(RegistryKey hive)
+        {
+            using (RegistryKey clsid = hive.OpenSubKey(ClsidKeyPath)) return clsid != null;
+        }
+
+        private static void RemoveRegistration(RegistryKey hive)
+        {
+            hive.DeleteSubKeyTree(ClsidKeyPath, false);
+            using (RegistryKey approved = hive.OpenSubKey(ApprovedKeyPath, true))
                 if (approved != null) approved.DeleteValue(BandClsid, false);
         }
 
